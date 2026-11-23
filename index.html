@@ -2379,6 +2379,16 @@
     }
 
     // Helper cerdas untuk memecah dan menggabungkan tahapan tindakan (Awal, Progres, Penyelesaian)
+    function cleanPrefixP(t) {
+      return String(t || "").replace(/^(\s*(progres:|progress:|\[progres\]|lanjutan:|susulan pengerjaan:)\s*)+/gi, "").trim();
+    }
+    function cleanPrefixS(t) {
+      return String(t || "").replace(/^(\s*(penyelesaian:|\[selesai\]|selesai:|hasil akhir:)\s*)+/gi, "").trim();
+    }
+    function cleanPrefixA(t) {
+      return String(t || "").replace(/^(\s*(\[awal\]|awal:)\s*)+/gi, "").trim();
+    }
+
     function parseTindakanParts(rawTindakan, itemStatus) {
       rawTindakan = String(rawTindakan || "").trim();
       if (!rawTindakan) {
@@ -2390,12 +2400,12 @@
       if (rawParts.length <= 1) {
         const single = rawParts[0] || rawTindakan;
         const low = single.toLowerCase();
-        if (low.startsWith("penyelesaian:") || low.startsWith("[selesai]") || low.startsWith("selesai:")) {
-          return { awal: "", progress: "", selesai: single.replace(/^(penyelesaian:|\[selesai\]|selesai:)\s*/i, "").trim() };
+        if (low.startsWith("penyelesaian:") || low.startsWith("[selesai]") || low.startsWith("selesai:") || low.startsWith("hasil akhir:")) {
+          return { awal: "", progress: "", selesai: cleanPrefixS(single) };
         } else if (low.startsWith("progres:") || low.startsWith("progress:") || low.startsWith("[progres]")) {
-          return { awal: "", progress: single.replace(/^(progres:|progress:|\[progres\])\s*/i, "").trim(), selesai: "" };
+          return { awal: "", progress: cleanPrefixP(single), selesai: "" };
         }
-        return { awal: single, progress: "", selesai: "" };
+        return { awal: cleanPrefixA(single), progress: "", selesai: "" };
       }
 
       let awal = "";
@@ -2406,7 +2416,7 @@
       let hasExplicitLabels = false;
       rawParts.forEach(p => {
         const low = p.toLowerCase();
-        if (low.startsWith("penyelesaian:") || low.startsWith("[selesai]") || low.startsWith("selesai:") || low.startsWith("hasil akhir:")) {
+        if (low.startsWith("penyelesaian:") || low.startsWith("[selesai]") || low.startsWith("selesai:") || low.startsWith("hasil akhir:") || low.startsWith("progres:") || low.startsWith("progress:") || low.startsWith("[progres]")) {
           hasExplicitLabels = true;
         }
       });
@@ -2415,19 +2425,19 @@
         rawParts.forEach((p, idx) => {
           const low = p.toLowerCase();
           if (low.startsWith("penyelesaian:") || low.startsWith("[selesai]") || low.startsWith("selesai:") || low.startsWith("hasil akhir:")) {
-            selesaiParts.push(p.replace(/^(penyelesaian:|\[selesai\]|selesai:|hasil akhir:)\s*/i, "").trim());
+            selesaiParts.push(cleanPrefixS(p));
           } else if (low.startsWith("progres:") || low.startsWith("progress:") || low.startsWith("lanjutan:") || low.startsWith("susulan pengerjaan:") || low.startsWith("[progres]")) {
-            progressParts.push(p.replace(/^(progres:|progress:|lanjutan:|susulan pengerjaan:|\[progres\])\s*/i, "").trim());
+            progressParts.push(cleanPrefixP(p));
           } else if (idx === 0) {
-            awal = p.replace(/^\[awal\]\s*/i, "").trim();
+            awal = cleanPrefixA(p);
           } else {
-            progressParts.push(p);
+            progressParts.push(cleanPrefixP(p));
           }
         });
       } else {
-        // Parsing cerdas untuk data lama tanpa label eksplisit (termasuk format lama 'Lanjutan:')
-        const cleanParts = rawParts.map(p => p.replace(/^(lanjutan:|susulan pengerjaan:)\s*/i, "").trim());
-        awal = cleanParts[0].replace(/^\[awal\]\s*/i, "").trim();
+        // Parsing cerdas untuk data lama tanpa label eksplisit
+        const cleanParts = rawParts.map(p => cleanPrefixP(p));
+        awal = cleanPrefixA(cleanParts[0]);
 
         const remaining = cleanParts.slice(1);
         if (remaining.length === 1) {
@@ -2435,9 +2445,9 @@
           const remLow = remText.toLowerCase();
           const stLow = String(itemStatus || "").toLowerCase();
           if (remLow.indexOf("selesai") !== -1 || remLow.indexOf("tuntas") !== -1 || remLow.indexOf("beres") !== -1 || stLow.indexOf("selesai") !== -1) {
-            selesaiParts.push(remText);
+            selesaiParts.push(cleanPrefixS(remText));
           } else {
-            progressParts.push(remText);
+            progressParts.push(cleanPrefixP(remText));
           }
         } else if (remaining.length >= 2) {
           let foundSelesaiIdx = -1;
@@ -2450,13 +2460,13 @@
           }
 
           if (foundSelesaiIdx !== -1) {
-            selesaiParts.push(remaining[foundSelesaiIdx]);
+            selesaiParts.push(cleanPrefixS(remaining[foundSelesaiIdx]));
             remaining.forEach((r, idx) => {
-              if (idx !== foundSelesaiIdx) progressParts.push(r);
+              if (idx !== foundSelesaiIdx) progressParts.push(cleanPrefixP(r));
             });
           } else {
-            progressParts = remaining.slice(0, remaining.length - 1);
-            selesaiParts = [remaining[remaining.length - 1]];
+            progressParts = remaining.slice(0, remaining.length - 1).map(cleanPrefixP);
+            selesaiParts = [cleanPrefixS(remaining[remaining.length - 1])];
           }
         }
       }
@@ -2471,2675 +2481,15 @@
     function buildCombinedTindakan(awal, progress, selesai) {
       const parts = [];
       if (awal && awal.trim()) {
-        parts.push(awal.trim());
+        parts.push(cleanPrefixA(awal.trim()));
       }
       if (progress && progress.trim()) {
-        parts.push("Progres: " + progress.trim());
+        parts.push("Progres: " + cleanPrefixP(progress.trim()));
       }
       if (selesai && selesai.trim()) {
-        parts.push("Penyelesaian: " + selesai.trim());
+        parts.push("Penyelesaian: " + cleanPrefixS(selesai.trim()));
       }
       return parts.join(" | ");
-    }
-
-        function calculateFullSlaDurations(item) {
-      if (!item) return null;
-      const tLapor = formatOnlyDate(item.tanggal || item.timestamp);
-      const tMulai = formatOnlyDate(item.waktuMulai);
-      const tSelesai = formatOnlyDate(item.waktuSelesai || item.timestamp || item.tanggal || new Date());
-
-      function parseYmd(dStr) {
-        if (!dStr) return null;
-        const p = String(dStr).trim().split("-").map(Number);
-        if (p.length === 3 && !isNaN(p[0]) && !isNaN(p[1]) && !isNaN(p[2])) {
-          return new Date(p[0], p[1] - 1, p[2]);
-        }
-        return null;
-      }
-
-      const dL = parseYmd(tLapor);
-      const dM = parseYmd(tMulai);
-      const dS = parseYmd(tSelesai);
-
-      // 1. Masa Tunggu Arahan / Respon (Lapor -> Mulai)
-      let tungguStr = "Respon Hari yg Sama";
-      let tungguDays = 0;
-      if (dL && dM) {
-        tungguDays = Math.max(0, Math.round((dM.getTime() - dL.getTime()) / (1000 * 60 * 60 * 24)));
-        tungguStr = tungguDays <= 0 ? "Respon Hari yg Sama" : (tungguDays + " Hari Tunggu Arahan");
-      } else if (!tMulai) {
-        tungguStr = "Tanpa On Progress";
-      }
-
-      // 2. Waktu Pengawasan / Pengerjaan Fisik (Mulai -> Selesai)
-      let fisikStr = "Fisik: Hari yg Sama";
-      let fisikDays = 0;
-      if (dM && dS) {
-        fisikDays = Math.max(0, Math.round((dS.getTime() - dM.getTime()) / (1000 * 60 * 60 * 24)));
-        fisikStr = fisikDays <= 0 ? "Fisik: Hari yg Sama" : ("Fisik: " + fisikDays + " Hari");
-      } else {
-        fisikStr = "Tanpa On Progress";
-      }
-
-      // 3. Total Waktu Penanganan (Lapor -> Selesai)
-      let totalStr = "Total Hari yg Sama";
-      let totalDays = 0;
-      if (dL && dS) {
-        totalDays = Math.max(0, Math.round((dS.getTime() - dL.getTime()) / (1000 * 60 * 60 * 24)));
-        totalStr = totalDays <= 0 ? "Total Hari yg Sama" : ("Total " + totalDays + " Hari");
-      }
-
-      return {
-        tLapor: tLapor,
-        tMulai: tMulai,
-        tSelesai: tSelesai,
-        tungguStr: tungguStr,
-        tungguDays: tungguDays,
-        fisikStr: fisikStr,
-        fisikDays: fisikDays,
-        totalStr: totalStr,
-        totalDays: totalDays
-      };
-    }
-
-function formatDurasiPenanganan(item) {
-      if (!item) return "";
-      const stLow = (item.status || "").toLowerCase();
-      const rawDur = String(item.durasi || item.durasiPenanganan || "").trim();
-
-      if (stLow.indexOf("selesai") !== -1) {
-        const sla = calculateFullSlaDurations(item);
-        if (sla) {
-          return sla.totalStr + " | " + sla.tungguStr + " | " + sla.fisikStr;
-        }
-        return "Total Hari yg Sama | Tanpa On Progress | Tanpa On Progress";
-      } else if (stLow.indexOf("tunda") !== -1 || stLow.indexOf("tidak dikerjakan") !== -1) {
-        return rawDur || "Ditunda Pimpinan";
-      } else if (stLow.indexOf("progress") !== -1) {
-        return rawDur || "Sedang Dikerjakan";
-      } else {
-        return rawDur || "Menunggu Respon";
-      }
-    }
-
-    function printSingleWorkOrder(item, signerSettings) {
-      if (!item) return;
-      showLoading("Menyiapkan dokumen PDF & foto...");
-
-      const sblmId = item.fotoSebelumId || extractGoogleDriveFileId(item.fotoSebelum);
-      const ssdhId = item.fotoSesudahId || extractGoogleDriveFileId(item.fotoSesudah);
-      const progId = item.fotoProgressId || extractGoogleDriveFileId(item.fotoProgress);
-
-      const sblmUrl = sblmId ? ("https://lh3.googleusercontent.com/d/" + sblmId) : (item.fotoSebelum && item.fotoSebelum.startsWith("data:") ? item.fotoSebelum : "");
-      const ssdhUrl = ssdhId ? ("https://lh3.googleusercontent.com/d/" + ssdhId) : (item.fotoSesudah && item.fotoSesudah.startsWith("data:") ? item.fotoSesudah : "");
-      const progUrl = progId ? ("https://lh3.googleusercontent.com/d/" + progId) : (item.fotoProgress && item.fotoProgress.startsWith("data:") ? item.fotoProgress : "");
-
-      const sblmList = (Array.isArray(item.fotoSebelumList) && item.fotoSebelumList.length > 0)
-        ? item.fotoSebelumList
-        : (sblmUrl ? [{ thumb: sblmUrl, id: sblmId }] : []);
-      const ssdhList = (Array.isArray(item.fotoSesudahList) && item.fotoSesudahList.length > 0)
-        ? item.fotoSesudahList
-        : (ssdhUrl ? [{ thumb: ssdhUrl, id: ssdhId }] : []);
-      const progList = (Array.isArray(item.fotoProgressList) && item.fotoProgressList.length > 0)
-        ? item.fotoProgressList
-        : (progUrl ? [{ thumb: progUrl, id: progId }] : []);
-
-      const stLow = (item.status || "").toLowerCase();
-      const isSelesai = stLow.indexOf("selesai") !== -1;
-      const isDitunda = stLow.indexOf("tunda") !== -1 || stLow.indexOf("tidak dikerjakan") !== -1;
-      const isProgress = stLow.indexOf("progress") !== -1;
-
-      let statusColor = "#16A34A";
-      let statusBg = "#DCFCE7";
-      if (stLow.indexOf("tindak") !== -1) {
-        statusColor = "#DC2626";
-        statusBg = "#FEE2E2";
-      } else if (isProgress) {
-        statusColor = "#D97706";
-        statusBg = "#FEF3C7";
-      } else if (isDitunda) {
-        statusColor = "#475569";
-        statusBg = "#F1F5F9";
-      }
-
-      function renderPrintImgBlock(fList, labelPrefix, emptyText) {
-        if (!fList || fList.length === 0) {
-          return `<div style="color: #94A3B8; font-size: 8.5pt; font-style: italic; padding: 20px 6px;">(${emptyText})</div>`;
-        }
-        const maxH = fList.length === 1 ? "160px" : "85px";
-        return '<div style="display:flex; gap:6px; justify-content:center; align-items:center; flex-wrap:wrap; width:100%;">' + 
-          fList.map((f, i) => {
-            const u = (f && (f.thumbUrl || f.thumb)) || (f && f.id ? "https://lh3.googleusercontent.com/d/" + f.id : (typeof f === 'string' ? f : ""));
-            return `<div style="text-align:center; flex:1; min-width:70px; max-width:${fList.length === 1 ? '100%' : '50%'};">
-              <img src="${u}" referrerpolicy="no-referrer" style="max-height:${maxH}; max-width:100%; object-fit:contain; border-radius:4px; border:1px solid #CBD5E1;" alt="${labelPrefix} #${i+1}">
-              ${fList.length > 1 ? `<div style="font-size:7pt; color:#64748B; margin-top:2px;">#${i+1}</div>` : ''}
-            </div>`;
-          }).join("") + '</div>';
-      }
-
-      const sblmImgTag = renderPrintImgBlock(sblmList, "Foto Sebelum", "Tidak ada foto fisik sebelum pengerjaan");
-      const progImgTag = renderPrintImgBlock(progList, "Foto Progress", isSelesai ? "Tanpa foto progres (langsung diselesaikan)" : "Belum ada foto saat pengerjaan");
-      const ssdhImgTag = renderPrintImgBlock(ssdhList, "Foto Sesudah", isProgress ? "Pekerjaan sedang berlangsung (belum selesai)" : "Belum ada foto fisik perbaikan sesudah");
-
-      // 1. Tentukan Tanggal On Progress (Hanya Tanggal, Tanpa Jam)
-      let waktuMulaiDisplay = "";
-      if (item.waktuMulai && String(item.waktuMulai).trim()) {
-        waktuMulaiDisplay = `<b style="color: #B45309;"><i class="bi bi-calendar-event me-1"></i>${escapeHtml(formatOnlyDate(item.waktuMulai))}</b>`;
-      } else if (isProgress) {
-        const tProg = formatOnlyDate(item.timestamp || item.tanggal || new Date());
-        waktuMulaiDisplay = `<b style="color: #B45309;"><i class="bi bi-calendar-event me-1"></i>${escapeHtml(tProg)}</b>`;
-      } else if (isSelesai || isDitunda) {
-        waktuMulaiDisplay = '<span style="color: #64748B; font-style: italic;">Tanpa On Progress (Langsung Selesai)</span>';
-      } else {
-        waktuMulaiDisplay = '<span style="color: #64748B; font-style: italic;">Belum Dimulai</span>';
-      }
-
-      // 2. Tentukan Tanggal Selesai / Tunda (Hanya Tanggal, Tanpa Jam)
-      let waktuSelesaiDisplay = "";
-      const effectiveSelesai = formatOnlyDate(item.waktuSelesai || item.timestamp || item.tanggal);
-      if (isSelesai) {
-        waktuSelesaiDisplay = `<b style="color: #15803D;"><i class="bi bi-check2-circle me-1"></i>${escapeHtml(effectiveSelesai || "Sudah Selesai")}</b>`;
-      } else if (isDitunda) {
-        waktuSelesaiDisplay = `<b style="color: #475569;"><i class="bi bi-pause-circle me-1"></i>${escapeHtml(effectiveSelesai || "-")} (Ditunda)</b>`;
-      } else if (isProgress) {
-        waktuSelesaiDisplay = '<span style="color: #D97706; font-style: italic;"><i class="bi bi-hourglass-split me-1"></i>Sedang Dikerjakan</span>';
-      } else {
-        waktuSelesaiDisplay = '<span style="color: #DC2626; font-style: italic;"><i class="bi bi-exclamation-circle me-1"></i>Menunggu Tindak Lanjut</span>';
-      }
-
-      // 3. Tentukan Durasi Penanganan Akurat
-      const displayDurasi = formatDurasiPenanganan(item);
-
-      const todayStr = new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
-
-      const printHtml = `
-        <div style="font-family: Arial, sans-serif; color: #0F172A; max-width: 800px; margin: 0 auto; line-height: 1.4;">
-          
-          <!-- KOP SURAT LAPORAN RESMI -->
-          <div style="border-bottom: 2.5px solid #0F172A; padding-bottom: 10px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: flex-end;">
-            <div>
-              <h2 style="margin: 0; font-size: 15pt; font-weight: 800; color: #0F172A; text-transform: uppercase; letter-spacing: 0.5px;">
-                LEMBAR KERJA PEMELIHARAAN & PENGAWASAN SARPRAS
-              </h2>
-              <div style="font-size: 9pt; color: #475569; margin-top: 3px;">
-                Bukti Penanganan Masalah & Pemantauan Fisik Lapangan
-              </div>
-            </div>
-            <div style="text-align: right;">
-              <div style="font-size: 10.5pt; font-weight: 800; color: #1E3A8A; font-family: monospace;">${escapeHtml(item.id)}</div>
-              <div style="font-size: 8pt; color: #64748B;">Cetak: ${todayStr}</div>
-            </div>
-          </div>
-
-          <!-- TABEL INFORMASI UMUM LENGKAP DENGAN TIMELINE WAKTU (ON PROGRESS & SELESAI) -->
-          <table style="width: 100%; border-collapse: collapse; margin-bottom: 14px; font-size: 9pt;">
-            <tr>
-              <td style="width: 20%; padding: 6px 8px; border: 1px solid #CBD5E1; background: #F8FAFC; font-weight: 700;">Tanggal Lapor / Temuan</td>
-              <td style="width: 30%; padding: 6px 8px; border: 1px solid #CBD5E1; font-weight: 600;">${escapeHtml(formatOnlyDate(item.tanggal))}</td>
-              <td style="width: 20%; padding: 6px 8px; border: 1px solid #CBD5E1; background: #F8FAFC; font-weight: 700;">Petugas Pelaksana</td>
-              <td style="width: 30%; padding: 6px 8px; border: 1px solid #CBD5E1; font-weight: 700; color: #1E3A8A;">${escapeHtml(item.petugas || '-')}</td>
-            </tr>
-            <tr>
-              <td style="padding: 6px 8px; border: 1px solid #CBD5E1; background: #F8FAFC; font-weight: 700;">Kategori Pekerjaan</td>
-              <td style="padding: 6px 8px; border: 1px solid #CBD5E1;">${escapeHtml(item.kategori)}</td>
-              <td style="padding: 6px 8px; border: 1px solid #CBD5E1; background: #F8FAFC; font-weight: 700;">Status Pengerjaan</td>
-              <td style="padding: 6px 8px; border: 1px solid #CBD5E1;">
-                <span style="display: inline-block; padding: 2px 8px; border-radius: 4px; font-weight: 800; font-size: 8.5pt; background: ${statusBg}; color: ${statusColor}; border: 1px solid ${statusColor};">
-                  ${escapeHtml(item.status)}
-                </span>
-              </td>
-            </tr>
-            <tr>
-              <td style="padding: 6px 8px; border: 1px solid #CBD5E1; background: #F8FAFC; font-weight: 700;">Objek & Lokasi</td>
-              <td style="padding: 6px 8px; border: 1px solid #CBD5E1; font-weight: 700;">${escapeHtml(item.objekLokasi)}</td>
-              <td style="padding: 6px 8px; border: 1px solid #CBD5E1; background: #F8FAFC; font-weight: 700;">Kode / No. Seri Aset</td>
-              <td style="padding: 6px 8px; border: 1px solid #CBD5E1; font-family: monospace;">${escapeHtml(item.kodeAset || '-')}</td>
-            </tr>
-            <!-- BARIS RIWAYAT WAKTU: ON PROGRESS & SELESAI / TUNDA -->
-              <tr>
-                <td style="padding: 6px 8px; border: 1px solid #CBD5E1; background: #F8FAFC; font-weight: 700;">Tanggal On Progress</td>
-                <td style="padding: 6px 8px; border: 1px solid #CBD5E1;">
-                  ${waktuMulaiDisplay}
-                </td>
-                <td style="padding: 6px 8px; border: 1px solid #CBD5E1; background: #F8FAFC; font-weight: 700;">Tanggal Selesai / Tunda</td>
-                <td style="padding: 6px 8px; border: 1px solid #CBD5E1;">
-                  ${waktuSelesaiDisplay}
-                </td>
-              </tr>
-              ${displayDurasi ? `
-              <tr>
-                <td style="padding: 6px 8px; border: 1px solid #CBD5E1; background: #F8FAFC; font-weight: 700;">Durasi Penanganan</td>
-                <td colspan="3" style="padding: 6px 8px; border: 1px solid #CBD5E1;">
-                  <span style="display: inline-block; background: #EFF6FF; border: 1px solid #BFDBFE; color: #1D4ED8; padding: 2px 10px; border-radius: 4px; font-weight: 700;">
-                    ⏱️ ${escapeHtml(displayDurasi)}
-                  </span>
-                </td>
-              </tr>
-              ` : ''}
-            </table>
-
-            <!-- 1. TEMUAN MASALAH -->
-          <div style="margin-bottom: 12px;">
-            <div style="font-size: 9.5pt; font-weight: 800; color: #0F172A; margin-bottom: 4px; border-left: 4px solid #DC2626; padding-left: 6px;">
-              1. TEMUAN MASALAH / GANGGUAN DI LOKASI:
-            </div>
-            <div style="border: 1px solid #CBD5E1; background: #FFF5F5; padding: 8px 12px; border-radius: 6px; font-size: 9pt; color: #0F172A; min-height: 40px;">
-              ${escapeHtml(item.temuan || '-')}
-            </div>
-          </div>
-
-          <!-- 2. TINDAKAN TEKNIS -->
-          <div style="margin-bottom: 12px;">
-            <div style="font-size: 9.5pt; font-weight: 800; color: #0F172A; margin-bottom: 4px; border-left: 4px solid #16A34A; padding-left: 6px;">
-              2. TINDAKAN TEKNIS / PENANGANAN:
-            </div>
-            <div style="border: 1px solid #CBD5E1; background: #F0FDF4; padding: 8px 12px; border-radius: 6px; font-size: 9pt; color: #0F172A; min-height: 40px;">
-              ${(() => {
-                const parsedPrintT = parseTindakanParts(item.tindakan, item.status);
-                if (parsedPrintT.progress || parsedPrintT.selesai) {
-                  return `
-                    <div style="display: flex; flex-direction: column; gap: 4px;">
-                      ${parsedPrintT.awal ? `<div><span style="display:inline-block; font-size: 7.5pt; font-weight: 700; background: #FEE2E2; color: #991B1B; border: 1px solid #FECACA; padding: 2px 6px; border-radius: 4px; margin-right: 6px;">[Awal/Lapor]</span> ${escapeHtml(parsedPrintT.awal)}</div>` : ''}
-                      ${parsedPrintT.progress ? `<div><span style="display:inline-block; font-size: 7.5pt; font-weight: 700; background: #FEF3C7; color: #92400E; padding: 2px 6px; border-radius: 4px; margin-right: 6px;">[Pengerjaan]</span> ${escapeHtml(parsedPrintT.progress)}</div>` : ''}
-                      ${parsedPrintT.selesai ? `<div><span style="display:inline-block; font-size: 7.5pt; font-weight: 700; background: #DCFCE7; color: #166534; padding: 2px 6px; border-radius: 4px; margin-right: 6px;">[Penyelesaian]</span> ${escapeHtml(parsedPrintT.selesai)}</div>` : ''}
-                    </div>
-                  `;
-                }
-                return escapeHtml(item.tindakan || '-');
-              })()}
-            </div>
-          </div>
-
-          ${item.catatan ? `
-          <div style="margin-bottom: 12px;">
-            <div style="font-size: 9pt; font-weight: 700; color: ${item.catatan.indexOf('ARAHAN PIMPINAN') !== -1 ? '#B45309' : '#475569'}; margin-bottom: 3px;">
-              ${item.catatan.indexOf('ARAHAN PIMPINAN') !== -1 ? '⚠️ ARAHAN PIMPINAN / KETERANGAN PENUNDAAN PEKERJAAN:' : 'Catatan Koordinasi Vendor / Arahan Tambahan:'}
-            </div>
-            <div style="border: 1px solid ${item.catatan.indexOf('ARAHAN PIMPINAN') !== -1 ? '#FDE68A' : '#E2E8F0'}; background: ${item.catatan.indexOf('ARAHAN PIMPINAN') !== -1 ? '#FEF3C7' : '#F8FAFC'}; padding: 8px 12px; border-radius: 6px; font-size: 8.5pt; color: #0F172A; white-space: pre-line;">
-              ${escapeHtml(item.catatan)}
-            </div>
-          </div>
-          ` : ''}
-
-          <!-- 3. DOKUMENTASI FOTO HASIL PEKERJAAN (STANDAR 3 FASE) -->
-          <div style="margin-bottom: 16px;">
-            <div style="font-size: 9.5pt; font-weight: 800; color: #0F172A; margin-bottom: 6px; border-left: 4px solid #2563EB; padding-left: 6px;">
-              3. DOKUMENTASI FOTO HASIL PEKERJAAN:
-            </div>
-            <table style="width: 100%; border-collapse: separate; border-spacing: 8px 0;">
-              <tr>
-                <td style="width: 33.33%; vertical-align: top; border: 1.5px solid #CBD5E1; border-radius: 8px; padding: 6px; background: #FFFFFF; text-align: center;">
-                  <div style="font-size: 8pt; font-weight: 700; color: #991B1B; margin-bottom: 5px; background: #FEE2E2; padding: 3px 4px; border-radius: 4px; border: 1px solid #FECACA;">
-                    [ 1. FOTO SEBELUM (AWAL) ]
-                  </div>
-                  <div style="min-height: 175px; padding: 2px; display: flex; align-items: center; justify-content: center; background: #F8FAFC; border-radius: 6px; overflow: hidden;">
-                    ${sblmImgTag}
-                  </div>
-                </td>
-                <td style="width: 33.33%; vertical-align: top; border: 1.5px solid #CBD5E1; border-radius: 8px; padding: 6px; background: #FFFFFF; text-align: center;">
-                  <div style="font-size: 8pt; font-weight: 700; color: #92400E; margin-bottom: 5px; background: #FEF3C7; padding: 3px 4px; border-radius: 4px; border: 1px solid #FDE68A;">
-                    [ 2. FOTO SAAT PENGERJAAN (ON PROGRESS) ]
-                  </div>
-                  <div style="min-height: 175px; padding: 2px; display: flex; align-items: center; justify-content: center; background: #F8FAFC; border-radius: 6px; overflow: hidden;">
-                    ${progImgTag}
-                  </div>
-                </td>
-                <td style="width: 33.33%; vertical-align: top; border: 1.5px solid #CBD5E1; border-radius: 8px; padding: 6px; background: #FFFFFF; text-align: center;">
-                  <div style="font-size: 8pt; font-weight: 700; color: #14532D; margin-bottom: 5px; background: #DCFCE7; padding: 3px 4px; border-radius: 4px; border: 1px solid #BBF7D0;">
-                    [ 3. FOTO SESUDAH (TUNTAS) ]
-                  </div>
-                  <div style="min-height: 175px; padding: 2px; display: flex; align-items: center; justify-content: center; background: #F8FAFC; border-radius: 6px; overflow: hidden;">
-                    ${ssdhImgTag}
-                  </div>
-                </td>
-              </tr>
-            </table>
-          </div>
-
-          <!-- LEMBAR TANDA TANGAN (SESUAI PERAN & PILIHAN PENANDATANGAN) -->
-          ${(function() {
-            const isAdm = currentUser && currentUser.role && (currentUser.role.toLowerCase().indexOf("admin") !== -1 || currentUser.role.toLowerCase().indexOf("pengawas") !== -1);
-            const mode = (signerSettings && signerSettings.mode) ? signerSettings.mode : (isAdm ? "keduanya" : "petugas_only");
-            const rawPetugas = (item.petugas ? item.petugas.split(" ").map(w => w.length > 0 ? (w[0].toUpperCase() + w.slice(1)) : "").join(" ") : (currentUser ? currentUser.nama : "Petugas Lapangan"));
-            const rawAdmin = (signerSettings && signerSettings.namaAdmin) ? signerSettings.namaAdmin : (currentUser ? currentUser.nama : "Pengawas Sarpras");
-            const jabatanAdmin = (signerSettings && signerSettings.jabatanAdmin) ? signerSettings.jabatanAdmin : "Pengawas / Administrator Sarpras";
-            const nipAdmin = (signerSettings && signerSettings.nipAdmin) ? signerSettings.nipAdmin : "";
-
-            if (mode === "petugas_only") {
-              return `
-                <div style="page-break-inside: avoid; margin-top: 25px; display: flex; justify-content: flex-end;">
-                  <table style="width: 45%; border-collapse: collapse; text-align: center; font-size: 9pt;">
-                    <tr>
-                      <td style="padding-bottom: 5px; color: #475569; font-size: 8.5pt;">${todayStr}</td>
-                    </tr>
-                    <tr>
-                      <td style="padding-bottom: 60px;">
-                        Pelaksana Pekerjaan Lapangan,
-                        <div style="font-size: 8pt; color: #64748B; margin-top: 2px;">(Petugas Pemeliharaan Sarpras)</div>
-                      </td>
-                    </tr>
-                    <tr>
-                      <td>
-                        <div style="font-weight: 700; text-decoration: underline; color: #0F172A; font-size: 9.5pt;">( ${escapeHtml(rawPetugas)} )</div>
-                      </td>
-                    </tr>
-                  </table>
-                </div>
-              `;
-            } else if (mode === "admin") {
-              return `
-                <div style="page-break-inside: avoid; margin-top: 25px; display: flex; justify-content: flex-end;">
-                  <table style="width: 45%; border-collapse: collapse; text-align: center; font-size: 9pt;">
-                    <tr>
-                      <td style="padding-bottom: 5px; color: #475569; font-size: 8.5pt;">${todayStr}</td>
-                    </tr>
-                    <tr>
-                      <td style="padding-bottom: 60px;">
-                        Mengetahui / Memeriksa,
-                        <div style="font-size: 8.5pt; color: #1E3A8A; font-weight: 700; margin-top: 2px;">${escapeHtml(jabatanAdmin)}</div>
-                      </td>
-                    </tr>
-                    <tr>
-                      <td>
-                        <div style="font-weight: 700; text-decoration: underline; color: #0F172A; font-size: 9.5pt;">( ${escapeHtml(rawAdmin)} )</div>
-                        ${nipAdmin ? `<div style="font-size: 8pt; color: #475569; margin-top: 3px;">NIP/NIK. ${escapeHtml(nipAdmin)}</div>` : ''}
-                      </td>
-                    </tr>
-                  </table>
-                </div>
-              `;
-            } else {
-              return `
-                <div style="page-break-inside: avoid; margin-top: 25px;">
-                  <div style="text-align: right; font-size: 8.5pt; color: #475569; margin-bottom: 8px;">${todayStr}</div>
-                  <table style="width: 100%; border-collapse: collapse; text-align: center; font-size: 9pt;">
-                    <tr>
-                      <td style="width: 50%; vertical-align: top; padding-bottom: 60px;">
-                        Pelaksana Pekerjaan Lapangan,
-                        <div style="font-size: 8pt; color: #64748B; margin-top: 2px;">(Petugas Pemeliharaan Sarpras)</div>
-                      </td>
-                      <td style="width: 50%; vertical-align: top; padding-bottom: 60px;">
-                        Mengetahui / Memeriksa,
-                        <div style="font-size: 8.5pt; color: #1E3A8A; font-weight: 700; margin-top: 2px;">${escapeHtml(jabatanAdmin)}</div>
-                      </td>
-                    </tr>
-                    <tr>
-                      <td>
-                        <div style="font-weight: 700; text-decoration: underline; color: #0F172A; font-size: 9.5pt;">( ${escapeHtml(rawPetugas)} )</div>
-                      </td>
-                      <td>
-                        <div style="font-weight: 700; text-decoration: underline; color: #0F172A; font-size: 9.5pt;">( ${escapeHtml(rawAdmin)} )</div>
-                        ${nipAdmin ? `<div style="font-size: 8pt; color: #475569; margin-top: 3px;">NIP/NIK. ${escapeHtml(nipAdmin)}</div>` : ''}
-                      </td>
-                    </tr>
-                  </table>
-                </div>
-              `;
-            }
-          })()}
-
-        </div>
-      `;
-
-      const container = document.getElementById("printableReportContainer");
-      container.innerHTML = printHtml;
-
-      // Tunggu foto ter-load sebelum buka dialog print
-      const imgs = container.querySelectorAll("img");
-      let loaded = 0;
-      const total = imgs.length;
-
-            // Format ringkas & jelas: misal "Laporan_CHK-20261102-0014_AC_Kamar"
-      const cleanId = String(item.id || "CHK").replace(/[^a-zA-Z0-9_-]/g, "");
-      const cleanObjek = String(item.objekLokasi || "").replace(/[^a-zA-Z0-9]/g, "_").replace(/_+/g, "_").slice(0, 16).replace(/_$/, "");
-      const uniquePdfTitle = cleanObjek ? `Laporan_${cleanId}_${cleanObjek}` : `Laporan_${cleanId}`;
-      const originalDocTitle = document.title;
-      document.title = uniquePdfTitle;
-
-      let hasTriggeredPrint = false;
-
-      function triggerPrintDialog() {
-        if (hasTriggeredPrint) return;
-        hasTriggeredPrint = true;
-        if (typeof safetyTimer !== "undefined" && safetyTimer) clearTimeout(safetyTimer);
-
-        hideLoading();
-        // Sembunyikan backdrop modal hitam (.modal-backdrop) & sweetalert agar preview print putih bersih
-        const darkBackdrops = document.querySelectorAll(".modal-backdrop, .swal2-container, .loading-overlay");
-        darkBackdrops.forEach(el => el.style.setProperty("display", "none", "important"));
-
-        try {
-          window.print();
-        } catch (e) {
-          console.warn("Print error:", e);
-        }
-
-        setTimeout(function() {
-          document.title = originalDocTitle;
-          darkBackdrops.forEach(el => el.style.removeProperty("display"));
-        }, 1500);
-      }
-
-      // Hard safety timeout: jika gambar lambat atau macet, print tetap terbuka maksimal dalam 2 detik!
-      const safetyTimer = setTimeout(triggerPrintDialog, 2000);
-
-      if (total === 0) {
-        triggerPrintDialog();
-      } else {
-        imgs.forEach(function(img) {
-          if (img.complete) {
-            loaded++;
-            if (loaded >= total) triggerPrintDialog();
-          } else {
-            img.onload = img.onerror = function() {
-              loaded++;
-              if (loaded >= total) triggerPrintDialog();
-            };
-          }
-        });
-      }
-    }
-
-    function handlePrintFilteredHistory() {
-      // Pastikan data yang dicetak adalah DATA YANG SEDANG DIFILTER
-      const dataToPrint = lastFilteredHistoryData !== null ? lastFilteredHistoryData : currentHistoryData;
-
-      if (!dataToPrint || dataToPrint.length === 0) {
-        Swal.fire({
-          icon: "info",
-          title: "Tidak Ada Data",
-          text: "Tidak ada data riwayat yang sesuai dengan filter saat ini."
-        });
-        return;
-      }
-
-      getReportSignerSettings(true, function(signerSettings) {
-        executePrintFilteredHistory(dataToPrint, signerSettings);
-      });
-    }
-
-    function executePrintFilteredHistory(dataToPrint, signerSettings) {
-      showLoading("Menyiapkan dokumen rekap PDF berwarna...");
-      const todayStr = new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
-
-      // Ambil label filter aktif untuk header PDF
-      const katEl = document.getElementById("filterKategori");
-      const statEl = document.getElementById("filterStatus");
-      const petEl = document.getElementById("filterPetugas");
-      const startEl = document.getElementById("filterStartDate");
-      const endEl = document.getElementById("filterEndDate");
-
-      const katLabel = katEl && katEl.value !== "semua" ? katEl.options[katEl.selectedIndex].text : "Semua Kategori";
-      const statLabel = statEl && statEl.value !== "semua" ? statEl.options[statEl.selectedIndex].text : "Semua Status";
-      const fPetugasBox = document.getElementById("filterPetugasContainer");
-      const isPetugasFilterActive = fPetugasBox && !fPetugasBox.classList.contains("d-none");
-      const petLabel = isPetugasFilterActive && petEl && petEl.value !== "semua" 
-        ? petEl.options[petEl.selectedIndex].text 
-        : (currentUser && (currentUser.role || "").toLowerCase().indexOf("admin") === -1 && (currentUser.role || "").toLowerCase().indexOf("pengawas") === -1 ? currentUser.nama : "Semua Petugas");
-      let periodeLabel = "Semua Periode";
-      if (startEl && startEl.value && endEl && endEl.value) {
-        periodeLabel = startEl.value + " s/d " + endEl.value;
-      } else if (startEl && startEl.value) {
-        periodeLabel = "Sejak " + startEl.value;
-      } else if (endEl && endEl.value) {
-        periodeLabel = "Sampai " + endEl.value;
-      }
-
-      let rowsHtml = "";
-      dataToPrint.forEach((item, idx) => {
-        const sblmId = item.fotoSebelumId || extractGoogleDriveFileId(item.fotoSebelum);
-        const ssdhId = item.fotoSesudahId || extractGoogleDriveFileId(item.fotoSesudah);
-
-        const sblmUrl = sblmId ? ("https://lh3.googleusercontent.com/d/" + sblmId) : (item.fotoSebelum && item.fotoSebelum.startsWith("data:") ? item.fotoSebelum : "");
-        const ssdhUrl = ssdhId ? ("https://lh3.googleusercontent.com/d/" + ssdhId) : (item.fotoSesudah && item.fotoSesudah.startsWith("data:") ? item.fotoSesudah : "");
-
-        const progId = item.fotoProgressId || extractGoogleDriveFileId(item.fotoProgress);
-        const progUrl = progId ? ("https://lh3.googleusercontent.com/d/" + progId) : (item.fotoProgress && item.fotoProgress.startsWith("data:") ? item.fotoProgress : "");
-
-        const sblmList = (Array.isArray(item.fotoSebelumList) && item.fotoSebelumList.length > 0)
-          ? item.fotoSebelumList
-          : (sblmUrl ? [{ thumb: sblmUrl, id: sblmId }] : []);
-        const ssdhList = (Array.isArray(item.fotoSesudahList) && item.fotoSesudahList.length > 0)
-          ? item.fotoSesudahList
-          : (ssdhUrl ? [{ thumb: ssdhUrl, id: ssdhId }] : []);
-        const progList = (Array.isArray(item.fotoProgressList) && item.fotoProgressList.length > 0)
-          ? item.fotoProgressList
-          : (progUrl ? [{ thumb: progUrl, id: progId }] : []);
-
-        function getImgSrc(f) {
-          if (!f) return "";
-          if (typeof f === "string") return f;
-          return f.thumbUrl || f.thumb || (f.id ? ("https://lh3.googleusercontent.com/d/" + f.id) : (f.fullUrl || f.full || ""));
-        }
-
-        let fotoHtml = '<div style="display: flex; gap: 4px; justify-content: center; align-items: center; flex-wrap: wrap;">';
-        let hasAnyPhoto = false;
-
-        sblmList.forEach((f, fIdx) => {
-          const u = getImgSrc(f);
-          if (u) {
-            hasAnyPhoto = true;
-            fotoHtml += `
-              <div style="text-align: center; display: inline-block;">
-                <img src="${u}" referrerpolicy="no-referrer" style="width: 36px; height: 36px; object-fit: cover; border-radius: 4px; border: 1.5px solid #DC2626 !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important;" alt="Sblm #${fIdx + 1}" title="Foto Sebelum #${fIdx + 1}">
-                ${sblmList.length > 1 ? `<div style="font-size: 6pt; color: #DC2626; font-weight: bold; line-height: 1; margin-top: 1px;">Sblm #${fIdx + 1}</div>` : ''}
-              </div>
-            `;
-          }
-        });
-
-        progList.forEach((f, fIdx) => {
-          const u = getImgSrc(f);
-          if (u) {
-            hasAnyPhoto = true;
-            fotoHtml += `
-              <div style="text-align: center; display: inline-block;">
-                <img src="${u}" referrerpolicy="no-referrer" style="width: 36px; height: 36px; object-fit: cover; border-radius: 4px; border: 1.5px solid #D97706 !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important;" alt="Prog #${fIdx + 1}" title="Foto On Progress #${fIdx + 1}">
-                ${progList.length > 1 ? `<div style="font-size: 6pt; color: #D97706; font-weight: bold; line-height: 1; margin-top: 1px;">Prog #${fIdx + 1}</div>` : ''}
-              </div>
-            `;
-          }
-        });
-
-        ssdhList.forEach((f, fIdx) => {
-          const u = getImgSrc(f);
-          if (u) {
-            hasAnyPhoto = true;
-            fotoHtml += `
-              <div style="text-align: center; display: inline-block;">
-                <img src="${u}" referrerpolicy="no-referrer" style="width: 36px; height: 36px; object-fit: cover; border-radius: 4px; border: 1.5px solid #16A34A !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important;" alt="Ssdh #${fIdx + 1}" title="Foto Sesudah #${fIdx + 1}">
-                ${ssdhList.length > 1 ? `<div style="font-size: 6pt; color: #16A34A; font-weight: bold; line-height: 1; margin-top: 1px;">Ssdh #${fIdx + 1}</div>` : ''}
-              </div>
-            `;
-          }
-        });
-
-        if (!hasAnyPhoto) {
-          fotoHtml += '<span style="font-size: 7.5pt; color: #94A3B8;">-</span>';
-        }
-        fotoHtml += '</div>';
-
-        // Warna status kontras tinggi untuk cetak berwarna
-        let statusBg = "#DCFCE7";
-        let statusColor = "#14532D";
-        let statusBorder = "#16A34A";
-        const stLow = (item.status || "").toLowerCase();
-        if (stLow.indexOf("tindak") !== -1) {
-          statusBg = "#FEE2E2";
-          statusColor = "#991B1B";
-          statusBorder = "#DC2626";
-        } else if (stLow.indexOf("progress") !== -1) {
-          statusBg = "#FEF3C7";
-          statusColor = "#78350F";
-          statusBorder = "#D97706";
-        } else if (stLow.indexOf("tunda") !== -1 || stLow.indexOf("tidak dikerjakan") !== -1) {
-          statusBg = "#F1F5F9";
-          statusColor = "#475569";
-          statusBorder = "#94A3B8";
-        }
-
-        const effMulai = formatOnlyDate(item.waktuMulai || (stLow.indexOf("progress") !== -1 ? (item.timestamp || item.tanggal) : ""));
-        const effSelesai = formatOnlyDate(item.waktuSelesai || ((stLow.indexOf("selesai") !== -1 || stLow.indexOf("tunda") !== -1 || stLow.indexOf("tidak dikerjakan") !== -1) ? (item.timestamp || item.tanggal) : ""));
-
-        let timelineCellHtml = `<div><b style="color: #0F172A;">Lapor:</b> <span style="white-space: nowrap;">${escapeHtml(formatOnlyDate(item.tanggal))}</span></div>`;
-        if (effMulai) {
-          timelineCellHtml += `<div style="margin-top: 2px; color: #92400E;"><b style="color: #78350F;">Mulai:</b> <span style="white-space: nowrap;">${escapeHtml(effMulai)}</span></div>`;
-        }
-        if (stLow.indexOf("selesai") !== -1) {
-          timelineCellHtml += `<div style="margin-top: 2px; color: #166534;"><b style="color: #14532D;">Selesai:</b> <span style="white-space: nowrap;">${escapeHtml(effSelesai || "Sudah Selesai")}</span></div>`;
-        } else if (stLow.indexOf("tunda") !== -1 || stLow.indexOf("tidak dikerjakan") !== -1) {
-          timelineCellHtml += `<div style="margin-top: 2px; color: #475569;"><b style="color: #334155;">Ditunda:</b> <span style="white-space: nowrap;">${escapeHtml(effSelesai || "Ditunda")}</span></div>`;
-        } else if (stLow.indexOf("progress") !== -1) {
-          timelineCellHtml += `<div style="margin-top: 2px; color: #D97706; font-style: italic;"><i class="bi bi-hourglass-split me-1"></i>Sedang Dikerjakan</div>`;
-        }
-
-        const dispDurasi = formatDurasiPenanganan(item);
-        let durasiCellHtml = "";
-        if (dispDurasi) {
-          durasiCellHtml = `
-            <div style="font-size: 6.5pt; color: #1E3A8A; margin-top: 3px; font-weight: 700; line-height: 1.25; background: #EFF6FF; border: 1px solid #BFDBFE; padding: 2px 4px; border-radius: 3px;">
-              ⏱️ ${escapeHtml(dispDurasi)}
-            </div>
-          `;
-        }
-
-        const rowBg = idx % 2 === 1 ? '#F8FAFC' : '#FFFFFF';
-
-        rowsHtml += `
-          <tr style="background-color: ${rowBg} !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important;">
-            <td style="text-align: center; padding: 6px 4px; border: 1px solid #CBD5E1; font-weight: 700;">${idx + 1}</td>
-            <td style="padding: 6px 4px; border: 1px solid #CBD5E1; font-size: 7.5pt; text-align: left; line-height: 1.35;">
-              ${timelineCellHtml}
-            </td>
-            <td style="padding: 6px 6px; border: 1px solid #CBD5E1;">
-              <b style="color: #0F172A;">${escapeHtml(item.objekLokasi)}</b>
-              ${item.kodeAset ? `<br><small style="color: #475569; font-family: monospace; font-size: 7.5pt;">Aset: ${escapeHtml(item.kodeAset)}</small>` : ''}
-            </td>
-            <td style="padding: 6px 6px; border: 1px solid #CBD5E1; color: #334155;">${escapeHtml(item.temuan)}</td>
-            <td style="padding: 6px 6px; border: 1px solid #CBD5E1; color: #1E293B;">
-              ${escapeHtml(item.tindakan)}
-              ${(stLow.indexOf("tunda") !== -1 || stLow.indexOf("tidak dikerjakan") !== -1 || (item.catatan && item.catatan.indexOf("ARAHAN PIMPINAN") !== -1)) && item.catatan ? `
-                <div style="margin-top: 4px; padding: 4px 6px; background: #FEF3C7; border-left: 2.5px solid #D97706; font-size: 7pt; color: #78350F; border-radius: 2px; text-align: left; white-space: pre-line;">
-                  <b>Arahan Pimpinan / Keterangan:</b><br>${escapeHtml(item.catatan)}
-                </div>
-              ` : ''}
-            </td>
-            <td style="text-align: center; padding: 6px 4px; border: 1px solid #CBD5E1;">
-              <span style="display: inline-block; padding: 3px 8px; border-radius: 999px; font-weight: 800; font-size: 7.5pt; background-color: ${statusBg} !important; color: ${statusColor} !important; border: 1.5px solid ${statusBorder} !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important;">
-                ${escapeHtml(item.status)}
-              </span>
-              ${durasiCellHtml}
-            </td></td>
-            <td style="text-align: center; padding: 6px 4px; border: 1px solid #CBD5E1;">${fotoHtml}</td>
-            <td style="text-align: center; padding: 6px 4px; border: 1px solid #CBD5E1; font-size: 8pt; font-weight: 600; color: #1E3A8A;">${escapeHtml(item.petugas || '-')}</td>
-          </tr>
-        `;
-      });
-
-      function formatNamaPetugas(n) {
-        if (!n) return "";
-        return String(n).trim().split(" ").map(w => w.length > 0 ? (w[0].toUpperCase() + w.slice(1)) : "").join(" ");
-      }
-
-      // Tentukan Nama Petugas Pelaksana Lapangan untuk Lembar Tanda Tangan
-      let namaPetugasTtd = "";
-      const listPetugas = dataToPrint.map(d => (d.petugas || "").trim()).filter(Boolean);
-      const uniquePetugas = [...new Set(listPetugas)];
-
-      if (petLabel && petLabel.toLowerCase() !== "semua petugas" && petLabel.toLowerCase() !== "semua") {
-        namaPetugasTtd = petLabel;
-      } else if (uniquePetugas.length === 1) {
-        namaPetugasTtd = uniquePetugas[0];
-      } else if (uniquePetugas.length > 1 && uniquePetugas.length <= 3) {
-        namaPetugasTtd = uniquePetugas.map(p => formatNamaPetugas(p)).join(" / ");
-      } else if (currentUser && currentUser.nama && (currentUser.role || "").toLowerCase().indexOf("admin") === -1 && (currentUser.role || "").toLowerCase().indexOf("pengawas") === -1) {
-        namaPetugasTtd = currentUser.nama;
-      } else if (uniquePetugas.length > 3) {
-        namaPetugasTtd = "Tim Pelaksana Lapangan";
-      } else {
-        namaPetugasTtd = "Petugas Lapangan";
-      }
-
-      const namaPetugasTtdDisplay = formatNamaPetugas(namaPetugasTtd) || "Petugas Lapangan";
-
-      // Tentukan Identitas Penandatangan dari signerSettings
-      const isAdmUser = currentUser && currentUser.role && (currentUser.role.toLowerCase().indexOf("admin") !== -1 || currentUser.role.toLowerCase().indexOf("pengawas") !== -1);
-      const effectiveMode = (signerSettings && signerSettings.mode) ? signerSettings.mode : (isAdmUser ? "keduanya" : "petugas_only");
-      
-      const namaAdminTtdDisplay = (signerSettings && signerSettings.namaAdmin) ? formatNamaPetugas(signerSettings.namaAdmin) : (currentUser ? formatNamaPetugas(currentUser.nama) : "Pengawas Sarpras");
-      const jabatanAdminTtdDisplay = (signerSettings && signerSettings.jabatanAdmin) ? signerSettings.jabatanAdmin : "Pengawas / Administrator Sarpras";
-      const nipAdminTtdDisplay = (signerSettings && signerSettings.nipAdmin) ? signerSettings.nipAdmin : "";
-
-      let signatureBlockHtml = "";
-      if (effectiveMode === "petugas_only") {
-        signatureBlockHtml = `
-          <!-- KOLOM TANDA TANGAN: HANYA PETUGAS LAPANGAN -->
-          <div style="page-break-inside: avoid; margin-top: 25px; display: flex; justify-content: flex-end;">
-            <table style="width: 45%; border-collapse: collapse; text-align: center; font-size: 8.5pt;">
-              <tr>
-                <td style="padding-bottom: 5px; color: #475569;">${todayStr}</td>
-              </tr>
-              <tr>
-                <td style="padding-bottom: 55px;">
-                  <div>Pelaksana Pekerjaan Lapangan,</div>
-                  <b style="color: #1E3A8A; font-size: 9pt;">Petugas Pemeliharaan Sarpras</b>
-                </td>
-              </tr>
-              <tr>
-                <td><b style="text-decoration: underline; font-size: 9pt; color: #0F172A;">( ${escapeHtml(namaPetugasTtdDisplay)} )</b></td>
-              </tr>
-            </table>
-          </div>
-        `;
-      } else if (effectiveMode === "admin") {
-        signatureBlockHtml = `
-          <!-- KOLOM TANDA TANGAN: HANYA ADMIN / PENGAWAS -->
-          <div style="page-break-inside: avoid; margin-top: 25px; display: flex; justify-content: flex-end;">
-            <table style="width: 45%; border-collapse: collapse; text-align: center; font-size: 8.5pt;">
-              <tr>
-                <td style="padding-bottom: 5px; color: #475569;">${todayStr}</td>
-              </tr>
-              <tr>
-                <td style="padding-bottom: 55px;">
-                  <div>Mengetahui / Memeriksa,</div>
-                  <b style="color: #1E3A8A; font-size: 9pt;">${escapeHtml(jabatanAdminTtdDisplay)}</b>
-                </td>
-              </tr>
-              <tr>
-                <td>
-                  <b style="text-decoration: underline; font-size: 9pt; color: #0F172A;">( ${escapeHtml(namaAdminTtdDisplay)} )</b>
-                  ${nipAdminTtdDisplay ? `<div style="font-size: 8pt; color: #475569; margin-top: 2px;">NIP/NIK. ${escapeHtml(nipAdminTtdDisplay)}</div>` : ''}
-                </td>
-              </tr>
-            </table>
-          </div>
-        `;
-      } else {
-        signatureBlockHtml = `
-          <!-- KOLOM TANDA TANGAN: DUA PIHAK (STANDAR ADMIN) -->
-          <div style="page-break-inside: avoid; margin-top: 20px;">
-            <div style="text-align: right; font-size: 8.5pt; color: #475569; margin-bottom: 6px;">${todayStr}</div>
-            <table style="width: 100%; border-collapse: collapse; text-align: center; font-size: 8.5pt;">
-              <tr>
-                <td style="width: 50%; vertical-align: top; padding-bottom: 50px;">
-                  <div>Pelaksana Pekerjaan Lapangan,</div>
-                  <b style="color: #1E3A8A; font-size: 8.5pt;">Petugas Pemeliharaan Sarpras</b>
-                </td>
-                <td style="width: 50%; vertical-align: top; padding-bottom: 50px;">
-                  <div>Mengetahui / Memeriksa,</div>
-                  <b style="color: #1E3A8A; font-size: 8.5pt;">${escapeHtml(jabatanAdminTtdDisplay)}</b>
-                </td>
-              </tr>
-              <tr>
-                <td><b style="text-decoration: underline; color: #0F172A;">( ${escapeHtml(namaPetugasTtdDisplay)} )</b></td>
-                <td>
-                  <b style="text-decoration: underline; color: #0F172A;">( ${escapeHtml(namaAdminTtdDisplay)} )</b>
-                  ${nipAdminTtdDisplay ? `<div style="font-size: 8pt; color: #475569; margin-top: 2px;">NIP/NIK. ${escapeHtml(nipAdminTtdDisplay)}</div>` : ''}
-                </td>
-              </tr>
-            </table>
-          </div>
-        `;
-      }
-
-      const printHtml = `
-        <div style="font-family: Arial, sans-serif; color: #0F172A; width: 100%; margin: 0 auto; line-height: 1.3;">
-          
-          <!-- KOP RESMI LAPORAN -->
-          <div style="border-bottom: 2.5px solid #1E3A8A; padding-bottom: 8px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: flex-end;">
-            <div>
-              <h2 style="margin: 0; font-size: 14pt; font-weight: 800; color: #1E3A8A; text-transform: uppercase; letter-spacing: 0.5px;">
-                REKAPITULASI & LAPORAN PEMANTAUAN PEMELIHARAAN SARPRAS
-              </h2>
-              <div style="font-size: 8.5pt; color: #475569; margin-top: 2px;">
-                Laporan Monitoring & Penanganan Fasilitas Fisik Lapangan
-              </div>
-            </div>
-            <div style="text-align: right; font-size: 8pt; color: #475569;">
-              <div>Tanggal Rekap: <b>${todayStr}</b></div>
-              <div>Jumlah Data: <b style="color: #1E3A8A; font-size: 9pt;">${dataToPrint.length} Pekerjaan</b></div>
-            </div>
-          </div>
-
-          <!-- KOTAK INFORMASI FILTER AKTIF -->
-          <div style="background-color: #F8FAFC !important; border: 1px solid #CBD5E1; border-radius: 6px; padding: 6px 10px; margin-bottom: 12px; font-size: 8pt; display: flex; flex-wrap: wrap; gap: 12px; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important;">
-            <div><b>Kategori:</b> <span style="color: #1E3A8A;">${escapeHtml(katLabel)}</span></div>
-            <div><b>Status:</b> <span style="color: #1E3A8A;">${escapeHtml(statLabel)}</span></div>
-            <div><b>Petugas:</b> <span style="color: #1E3A8A; font-weight: 700;">${escapeHtml(petLabel)}</span></div>
-            <div><b>Periode:</b> <span style="color: #1E3A8A;">${escapeHtml(periodeLabel)}</span></div>
-          </div>
-
-          <!-- TABEL DATA BERWARNA -->
-          <table style="width: 100%; border-collapse: collapse; font-size: 8.5pt; margin-bottom: 18px;">
-            <thead>
-              <tr style="background-color: #1E3A8A !important; color: #FFFFFF !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important;">
-                <th style="padding: 7px 4px; border: 1px solid #1E3A8A; width: 3%; text-align: center; background-color: #1E3A8A !important; color: #FFFFFF !important;">No</th>
-                <th style="padding: 7px 4px; border: 1px solid #1E3A8A; width: 12%; text-align: center; background-color: #1E3A8A !important; color: #FFFFFF !important;">Tanggal & Timeline</th>
-                <th style="padding: 7px 6px; border: 1px solid #1E3A8A; width: 15%; background-color: #1E3A8A !important; color: #FFFFFF !important;">Objek & Lokasi</th>
-                <th style="padding: 7px 6px; border: 1px solid #1E3A8A; width: 17%; background-color: #1E3A8A !important; color: #FFFFFF !important;">Temuan Masalah</th>
-                <th style="padding: 7px 6px; border: 1px solid #1E3A8A; width: 17%; background-color: #1E3A8A !important; color: #FFFFFF !important;">Tindakan Teknis</th>
-                <th style="padding: 7px 4px; border: 1px solid #1E3A8A; width: 11%; text-align: center; background-color: #1E3A8A !important; color: #FFFFFF !important;">Status & Durasi</th>
-                <th style="padding: 7px 4px; border: 1px solid #1E3A8A; width: 18%; text-align: center; background-color: #1E3A8A !important; color: #FFFFFF !important;">
-                  Dokumentasi Foto<br>
-                  <span style="font-size: 6.5pt; font-weight: normal; color: #E0E7FF; letter-spacing: 0.3px;">(🔴 Sblm | 🟡 Prog | 🟢 Ssdh)</span>
-                </th>
-                <th style="padding: 7px 4px; border: 1px solid #1E3A8A; width: 8%; text-align: center; background-color: #1E3A8A !important; color: #FFFFFF !important;">Petugas</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${rowsHtml}
-            </tbody>
-          </table>
-
-          <!-- KOLOM TANDA TANGAN (SESUAI OPSI ADMIN) -->
-          ${signatureBlockHtml}
-
-        </div>
-      `;
-
-      const container = document.getElementById("printableReportContainer");
-      container.innerHTML = printHtml;
-
-      const imgs = container.querySelectorAll("img");
-      let loaded = 0;
-      const total = imgs.length;
-
-            // Format ringkas & jelas: misal "Rekap_Sarpras_20261102_1709" atau "Rekap_Sarana_20261102_1709"
-      const nowHist = new Date();
-      const timeStampHist = nowHist.getFullYear() + 
-        String(nowHist.getMonth() + 1).padStart(2, "0") + 
-        String(nowHist.getDate()).padStart(2, "0") + "_" + 
-        String(nowHist.getHours()).padStart(2, "0") + 
-        String(nowHist.getMinutes()).padStart(2, "0");
-
-      let labelSingkat = "Sarpras";
-      if (katLabel && katLabel.toLowerCase().indexOf("semua") === -1) {
-        labelSingkat = katLabel.replace(/[^a-zA-Z0-9]/g, "").slice(0, 12);
-      } else if (petLabel && petLabel.toLowerCase().indexOf("semua") === -1) {
-        labelSingkat = petLabel.replace(/[^a-zA-Z0-9]/g, "").slice(0, 12);
-      }
-
-      const uniquePdfTitle = `Rekap_${labelSingkat}_${timeStampHist}`;
-      const originalDocTitle = document.title;
-      document.title = uniquePdfTitle;
-
-      let hasTriggeredPrint = false;
-
-      function triggerPrintDialog() {
-        if (hasTriggeredPrint) return;
-        hasTriggeredPrint = true;
-        if (typeof safetyTimer !== "undefined" && safetyTimer) clearTimeout(safetyTimer);
-
-        hideLoading();
-        // Sembunyikan backdrop modal hitam (.modal-backdrop) & sweetalert agar preview print putih bersih
-        const darkBackdrops = document.querySelectorAll(".modal-backdrop, .swal2-container, .loading-overlay");
-        darkBackdrops.forEach(el => el.style.setProperty("display", "none", "important"));
-
-        try {
-          window.print();
-        } catch (e) {
-          console.warn("Print error:", e);
-        }
-
-        setTimeout(function() {
-          document.title = originalDocTitle;
-          darkBackdrops.forEach(el => el.style.removeProperty("display"));
-        }, 1500);
-      }
-
-      // Hard safety timeout: maksimal 3.5 detik untuk rekap data riwayat
-      const safetyTimer = setTimeout(triggerPrintDialog, 3500);
-
-      if (total === 0) {
-        triggerPrintDialog();
-      } else {
-        imgs.forEach(function(img) {
-          if (img.complete) {
-            loaded++;
-            if (loaded >= total) triggerPrintDialog();
-          } else {
-            img.onload = img.onerror = function() {
-              loaded++;
-              if (loaded >= total) triggerPrintDialog();
-            };
-          }
-        });
-      }
-    }
-
-    // ==========================================
-    
-    // ==========================================
-    // DOWNLOAD DATA SISTEM (EXCEL / CSV) KHUSUS ADMIN
-    // ==========================================
-    function handleDownloadChecklistCSV() {
-      const isAdmin = currentUser && currentUser.role && 
-        (currentUser.role.toLowerCase().indexOf("admin") !== -1 || currentUser.role.toLowerCase().indexOf("pengawas") !== -1);
-      if (!isAdmin) {
-        Swal.fire("Akses Ditolak", "Menu download data hanya dapat diakses oleh Administrator / Pengawas.", "error");
-        return;
-      }
-
-      const dataToExport = (lastFilteredHistoryData !== null && lastFilteredHistoryData.length > 0) 
-        ? lastFilteredHistoryData 
-        : currentHistoryData;
-
-      if (!dataToExport || dataToExport.length === 0) {
-        Swal.fire("Info", "Tidak ada data riwayat yang tersedia untuk diunduh.", "info");
-        return;
-      }
-
-      // Header Kolom CSV Sesuai Urutan 17+3 Kolom Database
-      const headers = [
-        "No",
-        "ID Checklist",
-        "Timestamp",
-        "Tanggal",
-        "Kategori",
-        "Objek & Lokasi",
-        "Kode Aset",
-        "Temuan Masalah",
-        "Tindakan Teknis",
-        "Status Pengerjaan",
-        "Foto Sebelum 1 (Link)",
-        "Foto Sebelum 2 (Link)",
-        "Foto Sebelum 3 (Link)",
-        "Foto Sesudah 1 (Link)",
-        "Foto Sesudah 2 (Link)",
-        "Foto Sesudah 3 (Link)",
-        "Petugas Pelaksana",
-        "Catatan Proyek / Arahan Pimpinan",
-        "Waktu Mulai Pengerjaan",
-        "Waktu Selesai",
-        "Durasi Penanganan"
-      ];
-
-      function escapeCsv(val) {
-        if (val === null || val === undefined) return '""';
-        let s = String(val).replace(/"/g, '""');
-        return `"${s}"`;
-      }
-
-      let csvContent = "\uFEFF" + headers.join(",") + "\r\n";
-
-      dataToExport.forEach((item, idx) => {
-        const sblmList = item.fotoSebelumList || [];
-        const ssdhList = item.fotoSesudahList || [];
-
-        const fSblm1 = sblmList[0] ? (sblmList[0].fullUrl || sblmList[0].full || sblmList[0].thumbUrl || "") : (item.fotoSebelum || "");
-        const fSblm2 = sblmList[1] ? (sblmList[1].fullUrl || sblmList[1].full || sblmList[1].thumbUrl || "") : "";
-        const fSblm3 = sblmList[2] ? (sblmList[2].fullUrl || sblmList[2].full || sblmList[2].thumbUrl || "") : "";
-
-        const fSsdh1 = ssdhList[0] ? (ssdhList[0].fullUrl || ssdhList[0].full || ssdhList[0].thumbUrl || "") : (item.fotoSesudah || "");
-        const fSsdh2 = ssdhList[1] ? (ssdhList[1].fullUrl || ssdhList[1].full || ssdhList[1].thumbUrl || "") : "";
-        const fSsdh3 = ssdhList[2] ? (ssdhList[2].fullUrl || ssdhList[2].full || ssdhList[2].thumbUrl || "") : "";
-
-        const row = [
-          idx + 1,
-          item.id || "",
-          item.timestamp || "",
-          item.tanggal || "",
-          item.kategori || "",
-          item.objekLokasi || "",
-          item.kodeAset || "",
-          item.temuan || "",
-          item.tindakan || "",
-          item.status || "",
-          fSblm1,
-          fSblm2,
-          fSblm3,
-          fSsdh1,
-          fSsdh2,
-          fSsdh3,
-          item.petugas || "",
-          item.catatan || "",
-          item.waktuMulai || "",
-          item.waktuSelesai || "",
-          item.durasi || item.durasiPenanganan || ""
-        ];
-
-        csvContent += row.map(escapeCsv).join(",") + "\r\n";
-      });
-
-      const todayStr = new Date().toISOString().slice(0, 10);
-      const filename = `REKAP_DATA_SARPRAS_${todayStr}.csv`;
-      const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.setAttribute("href", url);
-      link.setAttribute("download", filename);
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-
-      Swal.fire({
-        icon: "success",
-        title: "Download Berhasil",
-        text: `Data ${dataToExport.length} riwayat pekerjaan berhasil diunduh ke format Excel (${filename}).`
-      });
-    }
-
-    function handleDownloadMasterAsetCSV() {
-      const isAdmin = currentUser && currentUser.role && 
-        (currentUser.role.toLowerCase().indexOf("admin") !== -1 || currentUser.role.toLowerCase().indexOf("pengawas") !== -1);
-      if (!isAdmin) {
-        Swal.fire("Akses Ditolak", "Menu download data hanya dapat diakses oleh Administrator / Pengawas.", "error");
-        return;
-      }
-
-      if (!masterAsets || masterAsets.length === 0) {
-        Swal.fire("Info", "Data master aset sedang dimuat atau masih kosong.", "info");
-        return;
-      }
-
-      const headers = ["No", "Kode Aset", "Nama Aset / Objek", "Kategori", "Lokasi", "Status Kondisi"];
-      function escapeCsv(val) {
-        if (val === null || val === undefined) return '""';
-        let s = String(val).replace(/"/g, '""');
-        return `"${s}"`;
-      }
-
-      let csvContent = "\uFEFF" + headers.join(",") + "\r\n";
-      masterAsets.forEach((item, idx) => {
-        const row = [
-          idx + 1,
-          item.id || item.kode || "",
-          item.namaAset || item.nama || "",
-          item.kategori || "",
-          item.lokasi || "",
-          item.statusKondisi || item.kondisi || "Normal"
-        ];
-        csvContent += row.map(escapeCsv).join(",") + "\r\n";
-      });
-
-      const now = new Date();
-      const timeStr = now.getFullYear() + 
-        String(now.getMonth() + 1).padStart(2, "0") + 
-        String(now.getDate()).padStart(2, "0");
-
-      const filename = `Master_Aset_${timeStr}.csv`;
-      const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-
-      Swal.fire({
-        icon: "success",
-        title: "Download Berhasil!",
-        text: `File "${filename}" berhasil diunduh (${masterAsets.length} data aset). Dapat langsung dibuka di Microsoft Excel.`,
-        timer: 2000,
-        showConfirmButton: false
-      });
-    }
-
-    // AUTHENTICATION
-    // ==========================================
-    // FASILITAS INTIP PASSWORD
-    function togglePasswordVisibility(inputId, iconId) {
-      const input = document.getElementById(inputId);
-      const icon = document.getElementById(iconId);
-      if (!input || !icon) return;
-      if (input.type === "password") {
-        input.type = "text";
-        icon.classList.remove("bi-eye");
-        icon.classList.add("bi-eye-slash");
-        icon.title = "Sembunyikan password";
-      } else {
-        input.type = "password";
-        icon.classList.remove("bi-eye-slash");
-        icon.classList.add("bi-eye");
-        icon.title = "Intip password";
-      }
-    }
-
-    // PINTAS CEPAT STATUS FILTER DI HP
-    function setQuickStatusFilter(statVal) {
-      const statSelect = document.getElementById("filterStatus");
-      if (statSelect) {
-        statSelect.value = statVal;
-      }
-      updateQuickStatusButtons(statVal);
-      filterHistoryLocal();
-    }
-
-    function onDropdownFilterChange() {
-      const statSelect = document.getElementById("filterStatus");
-      if (statSelect) {
-        updateQuickStatusButtons(statSelect.value);
-      }
-      filterHistoryLocal();
-    }
-
-    function updateQuickStatusButtons(activeVal) {
-      const val = (activeVal || "semua").toLowerCase();
-      document.querySelectorAll(".qf-status").forEach(btn => {
-        btn.classList.remove("active", "btn-dark", "btn-danger", "btn-warning", "btn-success", "btn-secondary");
-        if (btn.id === "qfStat-semua") { btn.className = "btn btn-sm btn-outline-dark rounded-pill px-3 py-1 fw-bold text-nowrap qf-status"; }
-        if (btn.id === "qfStat-tindak") { btn.className = "btn btn-sm btn-outline-danger rounded-pill px-3 py-1 fw-bold text-nowrap qf-status"; }
-        if (btn.id === "qfStat-progress") { btn.className = "btn btn-sm btn-outline-warning rounded-pill px-3 py-1 fw-bold text-nowrap qf-status text-dark"; }
-        if (btn.id === "qfStat-selesai") { btn.className = "btn btn-sm btn-outline-success rounded-pill px-3 py-1 fw-bold text-nowrap qf-status"; }
-        if (btn.id === "qfStat-ditunda") { btn.className = "btn btn-sm btn-outline-secondary rounded-pill px-3 py-1 fw-bold text-nowrap qf-status"; }
-      });
-      if (val === "semua") {
-        const el = document.getElementById("qfStat-semua");
-        if (el) { el.className = "btn btn-sm btn-dark rounded-pill px-3 py-1 fw-bold text-nowrap qf-status active"; }
-      } else if (val.indexOf("tindak") !== -1) {
-        const el = document.getElementById("qfStat-tindak");
-        if (el) { el.className = "btn btn-sm btn-danger text-white rounded-pill px-3 py-1 fw-bold text-nowrap qf-status active"; }
-      } else if (val.indexOf("progress") !== -1) {
-        const el = document.getElementById("qfStat-progress");
-        if (el) { el.className = "btn btn-sm btn-warning text-dark rounded-pill px-3 py-1 fw-bold text-nowrap qf-status active"; }
-      } else if (val.indexOf("selesai") !== -1) {
-        const el = document.getElementById("qfStat-selesai");
-        if (el) { el.className = "btn btn-sm btn-success text-white rounded-pill px-3 py-1 fw-bold text-nowrap qf-status active"; }
-      } else if (val.indexOf("tunda") !== -1 || val.indexOf("tidak dikerjakan") !== -1) {
-        const el = document.getElementById("qfStat-ditunda");
-        if (el) { el.className = "btn btn-sm btn-secondary text-white rounded-pill px-3 py-1 fw-bold text-nowrap qf-status active"; }
-      }
-    }
-
-    function handleLogin(e) {
-      e.preventDefault();
-      const u = document.getElementById("loginUsername").value;
-      const p = document.getElementById("loginPassword").value;
-
-      showLoading("Memeriksa akun...");
-      runBackend("loginUser", { username: u, password: p }, function(res) {
-        hideLoading();
-        if (res && res.status === "success") {
-          currentUser = res.user || {
-            id: res.id,
-            username: res.username,
-            nama: res.nama,
-            role: res.role,
-            noHp: res.noHp
-          };
-          localStorage.setItem("sarpras_user", JSON.stringify(currentUser));
-          initAppWithUser();
-          Swal.fire({
-            icon: "success",
-            title: "Selamat Datang!",
-            text: "Login berhasil sebagai " + (currentUser.nama || currentUser.username || "Pengguna"),
-            timer: 1500,
-            showConfirmButton: false
-          });
-        } else {
-          Swal.fire("Login Gagal", (res && res.message) ? res.message : "Username atau password salah.", "error");
-        }
-      }, function(err) {
-        hideLoading();
-        Swal.fire("Error", err.toString(), "error");
-      });
-    }
-
-    function initAppWithUser() {
-      initAndroidBackHandler();
-      document.getElementById("loginView").classList.add("d-none");
-      document.getElementById("mainApp").classList.remove("d-none");
-      
-      // Tampilkan bottom navigation bar di HP hanya setelah berhasil login
-      const bNav = document.getElementById("mobileBottomNav");
-      if (bNav) bNav.classList.remove("d-none");
-
-      document.getElementById("navUserName").innerText = currentUser.nama;
-      document.getElementById("navUserRole").innerText = currentUser.role;
-
-      // Hak akses: Admin / Pengawas vs Petugas Lapangan
-      const isAdmin = currentUser && currentUser.role && 
-        (currentUser.role.toLowerCase().indexOf("admin") !== -1 || currentUser.role.toLowerCase().indexOf("pengawas") !== -1);
-      const isPetugas = !isAdmin;
-
-      if (isPetugas) {
-        // Petugas Lapangan di HP langsung otomatis diarahkan ke Form Input Kamera
-        switchTabMobile("view-input", document.getElementById("mTabInput"));
-      } else {
-        // Admin / Pengawas diarahkan ke Dashboard Ringkasan
-        switchTabMobile("view-dashboard", document.getElementById("mTabDashboard"));
-      }
-
-      // Update scope badge riwayat
-      const scopeBadge = document.getElementById("userHistoryScopeBadge");
-      if (scopeBadge) {
-        if (isPetugas) {
-          scopeBadge.innerHTML = `<span class="badge bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25 px-2 py-1"><i class="bi bi-person-fill-lock me-1"></i> Data Khusus Petugas: <strong>${currentUser.nama}</strong></span>`;
-        } else {
-          scopeBadge.innerHTML = `<span class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 px-2 py-1"><i class="bi bi-shield-check me-1"></i> Mode Pengawas: Seluruh Data Petugas</span>`;
-        }
-      }
-
-      // Pengaturan hak akses form, filter & menu
-      const fPetugas = document.getElementById("filterPetugasContainer");
-      if (isPetugas) {
-        // Jika Petugas Lapangan, kunci kolom nama petugas ke nama sendiri (terisolasi)
-        document.getElementById("inputPetugasContainer").innerHTML = `
-          <div class="input-group">
-            <span class="input-group-text bg-success bg-opacity-10 text-success"><i class="bi bi-person-check-fill"></i></span>
-            <input type="text" id="inputPetugasDirect" class="form-control bg-light fw-bold" value="${currentUser.nama}" readonly>
-          </div>
-          <small class="text-muted" style="font-size: 0.72rem;">*Terkunci otomatis ke akun Anda</small>
-        `;
-        // Sembunyikan menu Master Aset, Cetak Formulir, dan Filter Petugas untuk tim lapangan
-        document.querySelectorAll(".admin-only-tab").forEach(el => el.classList.add("d-none"));
-        if (fPetugas) fPetugas.classList.add("d-none");
-      } else {
-        // Admin bisa melihat menu Master, Cetak Formulir, dan Filter Petugas
-        document.querySelectorAll(".admin-only-tab").forEach(el => el.classList.remove("d-none"));
-        if (fPetugas) fPetugas.classList.remove("d-none");
-      }
-
-      // Ambil initial data
-      showLoading("Memuat data aplikasi...");
-      runBackend("getInitialData", { requestingUser: currentUser }, function(res) {
-        hideLoading();
-        if (res && (res.status === "success" || res.asetList || res.userList)) {
-          masterAsets = Array.isArray(res.asets) ? res.asets : (Array.isArray(res.asetList) ? res.asetList : []);
-          masterUsers = Array.isArray(res.users) ? res.users : (Array.isArray(res.userList) ? res.userList : []);
-          populateAsetDropdown();
-          renderPhotoList('sebelum');
-          renderPhotoList('sesudah');
-          if (!isPetugas) populateUserDropdown();
-          if (!isPetugas) populatePetugasFilter();
-          renderMasterAsetTable();
-          renderDashboardStats(res.stats);
-        }
-      }, function(err) {
-        hideLoading();
-        console.error("Gagal memuat master data:", err);
-      });
-    }
-
-    
-    // Beralih Tab Khusus Smartphone
-    function switchTabMobile(viewId, element) {
-      // Sembunyikan semua tab-pane
-      document.querySelectorAll(".tab-pane").forEach(el => {
-        el.classList.remove("show", "active");
-      });
-      // Tampilkan tab yang dipilih
-      const targetPane = document.getElementById(viewId);
-      if (targetPane) {
-        targetPane.classList.add("show", "active");
-      }
-      
-      // Update status tombol bottom nav
-      document.querySelectorAll(".b-nav-tab").forEach(el => el.classList.remove("active"));
-      if (element) {
-        element.classList.add("active");
-      }
-
-      // Sinkronkan tab desktop jika dibuka di layar besar
-      document.querySelectorAll(".desktop-pills .nav-link").forEach(el => el.classList.remove("active"));
-      const deskLink = document.querySelector(`.desktop-pills [href="#${viewId}"]`);
-      if (deskLink) deskLink.classList.add("active");
-
-      // Auto trigger loader
-      if (viewId === "view-history") loadHistory();
-      if (viewId === "view-dashboard") loadDashboard();
-      
-      // Scroll to top
-      window.scrollTo({ top: 0, behavior: "smooth" });
-    }
-
-    function handleLogout() {
-      Swal.fire({
-        title: "Konfirmasi Keluar",
-        text: "Apakah Anda yakin ingin keluar?",
-        icon: "question",
-        showCancelButton: true,
-        confirmButtonText: "Ya, Keluar",
-        cancelButtonText: "Batal"
-      }).then((result) => {
-        if (result.isConfirmed) {
-          currentUser = null;
-          localStorage.removeItem("sarpras_user");
-          const bNav = document.getElementById("mobileBottomNav");
-          if (bNav) bNav.classList.add("d-none");
-          document.getElementById("mainApp").classList.add("d-none");
-          document.getElementById("loginView").classList.remove("d-none");
-        }
-      });
-    }
-
-    // ==========================================
-    // POPULATE DROPDOWNS
-    // ==========================================
-    function populateAsetDropdown() {
-      const datalist = document.getElementById("listAsetDatalist");
-      if (!datalist) return;
-      datalist.innerHTML = "";
-      
-      const currentKategori = document.querySelector('input[name="kategoriRadio"]:checked').value;
-      masterAsets.forEach(item => {
-        if (currentKategori === "Pemantauan Proyek" || !item.kategori || item.kategori.toLowerCase() === currentKategori.toLowerCase()) {
-          const opt = document.createElement("option");
-          opt.value = item.nama;
-          if (item.kode) opt.label = `[${item.kode}]`;
-          datalist.appendChild(opt);
-        }
-      });
-    }
-
-    function handleObjekInput(elem) {
-      const val = elem.value.trim().toLowerCase();
-      if (!val) return;
-      const match = masterAsets.find(a => a.nama && a.nama.toLowerCase() === val);
-      if (match && match.kode) {
-        const kodeInput = document.getElementById("inputKodeAset");
-        if (!kodeInput.value) {
-          kodeInput.value = match.kode;
-        }
-      }
-    }
-
-    function populatePetugasFilter() {
-      const select = document.getElementById("filterPetugas");
-      if (!select) return;
-      const currentVal = (select.value || "semua").toLowerCase();
-      select.innerHTML = '<option value="semua">Semua Petugas</option>';
-      
-      const setPetugas = new Set();
-      (Array.isArray(masterUsers) ? masterUsers : []).forEach(u => {
-        if (u && u.nama) setPetugas.add(u.nama.trim());
-      });
-      (Array.isArray(currentHistoryData) ? currentHistoryData : []).forEach(item => {
-        if (item && item.petugas) setPetugas.add(item.petugas.trim());
-      });
-
-      Array.from(setPetugas).sort().forEach(nama => {
-        const opt = document.createElement("option");
-        opt.value = nama.toLowerCase();
-        opt.text = `👤 ${nama}`;
-        if (nama.toLowerCase() === currentVal) opt.selected = true;
-        select.appendChild(opt);
-      });
-    }
-
-    function populateUserDropdown() {
-      const select = document.getElementById("inputPetugasSelect");
-      if (!select) return; // Guard agar aman saat petugas lapangan login dengan inputPetugasDirect
-      select.innerHTML = '<option value="">-- Pilih Petugas Terdaftar --</option>';
-      if (Array.isArray(masterUsers)) {
-        masterUsers.forEach(u => {
-          const opt = document.createElement("option");
-          opt.value = u.nama;
-          opt.text = `${u.nama} (${u.role || 'Petugas'})`;
-          if (currentUser && u.nama === currentUser.nama) {
-            opt.selected = true;
-          }
-          select.appendChild(opt);
-        });
-      }
-    }
-
-    function handlePetugasChange(elem) {
-      // Auto selected
-    }
-
-    function togglePetugasManual() {
-      const sel = document.getElementById("inputPetugasSelect");
-      const man = document.getElementById("inputPetugasManual");
-      if (man.classList.contains("d-none")) {
-        man.classList.remove("d-none");
-        sel.classList.add("d-none");
-        man.focus();
-      } else {
-        man.classList.add("d-none");
-        sel.classList.remove("d-none");
-      }
-    }
-
-    function changeKategoriMode(kat) {
-      populateAsetDropdown();
-      const hint = document.getElementById("hintObjek");
-      if (kat === "Pemantauan Proyek") {
-        hint.innerText = "Area/batas proyek yang bersinggungan langsung dengan kantor";
-        document.getElementById("inputObjekLokasi").placeholder = "Contoh: Pagar pembatas proyek area parkir Depan Gedung A";
-      } else {
-        hint.innerText = "Pilih dari Master atau ketik langsung";
-        document.getElementById("inputObjekLokasi").placeholder = "Nama spesifik sarana/prasarana beserta lokasinya";
-      }
-    }
-
-    function addChip(targetId, text) {
-      const input = document.getElementById(targetId);
-      if (!input.value.trim()) {
-        input.value = text;
-      } else {
-        input.value = input.value + ", " + text;
-      }
-    }
-
-    // ==========================================
-    // KAMERA LAPTOP (WEBCAM) & SMARTPHONE (HP)
-    // ==========================================
-    let webcamStream = null;
-    let currentWebcamTarget = { imgId: '', placeholderId: '', resetBtnId: '', fallbackInputId: '' };
-
-    // ==========================================
-    // HELPER KONTROL WAKTU SELESAI / TUNDA MANUAL
-    // ==========================================
-    function formatForDateTimeLocal(d) {
-      const dt = d ? new Date(d) : new Date();
-      if (isNaN(dt.getTime())) return "";
-      const yyyy = dt.getFullYear();
-      const mm = String(dt.getMonth() + 1).padStart(2, "0");
-      const dd = String(dt.getDate()).padStart(2, "0");
-      const hh = String(dt.getHours()).padStart(2, "0");
-      const min = String(dt.getMinutes()).padStart(2, "0");
-      return `${yyyy}-${mm}-${dd}T${hh}:${min}`;
-    }
-
-    function resetWaktuMulaiNow() {
-      const inp = document.getElementById("updateWaktuMulaiInput");
-      if (inp) {
-        const todayStr = new Date().toISOString().split("T")[0];
-        inp.value = todayStr;
-        inp.max = todayStr;
-      }
-    }
-
-    function resetWaktuSelesaiNow() {
-      const inp = document.getElementById("updateWaktuSelesaiInput");
-      if (inp) {
-        const todayStr = new Date().toISOString().split("T")[0];
-        inp.value = todayStr;
-        inp.max = todayStr;
-      }
-    }
-
-    function validateWaktuMulaiManual(inputEl) {
-      if (!inputEl || !inputEl.value) return;
-      const todayStr = new Date().toISOString().split("T")[0];
-      const currentItem = currentDetailItemForPrint;
-      const dLaporStr = currentItem ? formatOnlyDate(currentItem.tanggal || currentItem.timestamp) : "";
-
-      if (inputEl.value > todayStr) {
-        Swal.fire({
-          icon: "warning",
-          title: "Tanggal Tidak Valid",
-          text: "Tanggal mulai pengerjaan tidak boleh melebihi tanggal hari ini (" + todayStr + ")!"
-        });
-        inputEl.value = todayStr;
-        return;
-      }
-      if (dLaporStr && inputEl.value < dLaporStr) {
-        Swal.fire({
-          icon: "warning",
-          title: "Tanggal Terlalu Awal",
-          text: "Tanggal mulai tidak boleh lebih awal dari tanggal laporan dibuat (" + dLaporStr + ")!"
-        });
-        inputEl.value = dLaporStr;
-        return;
-      }
-      const selInp = document.getElementById("updateWaktuSelesaiInput");
-      if (selInp && selInp.value && inputEl.value > selInp.value) {
-        selInp.value = inputEl.value;
-      }
-    }
-
-    function validateWaktuMulaiSelesaiManual(inputEl) {
-      validateWaktuMulaiManual(inputEl);
-    }
-
-    function validateWaktuSelesaiManual(inputEl) {
-      if (!inputEl || !inputEl.value) return;
-      const todayStr = new Date().toISOString().split("T")[0];
-      const selStatus = document.getElementById("updateStatusSelect") ? document.getElementById("updateStatusSelect").value : "";
-      const isTunda = selStatus.indexOf("Ditunda") !== -1 || selStatus.indexOf("Tidak Dikerjakan") !== -1;
-
-      // 1. Batas maksimal tidak boleh melebihi tanggal hari ini
-      if (inputEl.value > todayStr) {
-        Swal.fire({
-          icon: "warning",
-          title: "Tanggal Tidak Valid",
-          text: (isTunda ? "Tanggal penundaan" : "Tanggal selesai") + " tidak boleh melebihi tanggal hari ini (" + todayStr + ")!"
-        });
-        inputEl.value = todayStr;
-        return;
-      }
-
-      // 2. KHUSUS STATUS SELESAI: periksa batas tanggal terhadap tanggal lapor & mulai kerja
-      if (!isTunda) {
-        const currentItem = currentDetailItemForPrint;
-        const dLaporStr = currentItem ? formatOnlyDate(currentItem.tanggal || currentItem.timestamp) : "";
-
-        // Batas minimal tanggal selesai tidak boleh lebih awal dari tanggal laporan dibuat
-        if (dLaporStr && inputEl.value < dLaporStr) {
-          Swal.fire({
-            icon: "warning",
-            title: "Tanggal Terlalu Awal",
-            text: "Tanggal selesai tidak boleh lebih awal dari tanggal laporan dibuat (" + dLaporStr + ")!"
-          });
-          inputEl.value = dLaporStr;
-          return;
-        }
-
-        // Ambil elemen tanggal mulai yang AKTIF di kartu saat ini
-        let mulInp = null;
-        if (selStatus === "Selesai") {
-          mulInp = document.getElementById("updateWaktuMulaiSelesaiInput");
-        }
-        if (!mulInp) {
-          mulInp = document.getElementById("updateWaktuMulaiInput");
-        }
-
-        // Jika tanggal selesai dimajukan sebelum tanggal mulai, otomatis sesuaikan tanggal mulai (same-day repair)
-        if (mulInp && mulInp.value && inputEl.value < mulInp.value) {
-          mulInp.value = inputEl.value;
-        }
-      }
-    }
-
-    function onUpdateStatusChange(val) {
-      const hint = document.getElementById("hintSelectStatusEmpty");
-      const dyn = document.getElementById("containerDynamicStatusFields");
-      const cardProg = document.getElementById("cardOnProgressUpdate");
-      const cardSel = document.getElementById("cardSelesaiUpdate");
-      const cardTun = document.getElementById("cardTundaUpdate");
-      const btnSubmit = document.getElementById("btnSubmitUpdateStatus");
-
-      // Jika belum memilih status (nilai kosong), sembunyikan semua form bawahnya
-      if (!val) {
-        if (hint) hint.classList.remove("d-none");
-        if (dyn) dyn.classList.add("d-none");
-        return;
-      }
-
-      if (hint) hint.classList.add("d-none");
-      if (dyn) dyn.classList.remove("d-none");
-
-      // Sembunyikan semua kartu terlebih dahulu (Zero Confusion di HP)
-      if (cardProg) cardProg.classList.add("d-none");
-      if (cardSel) cardSel.classList.add("d-none");
-      if (cardTun) cardTun.classList.add("d-none");
-
-      if (val === "On Progress") {
-        if (cardProg) cardProg.classList.remove("d-none");
-        if (btnSubmit) {
-          btnSubmit.innerHTML = '<i class="bi bi-tools me-1.5"></i> Simpan Status: On Progress';
-          btnSubmit.className = "btn btn-warning text-dark w-100 py-2.5 fw-bold shadow-sm";
-          btnSubmit.style.borderRadius = "10px";
-        }
-      } else if (val === "Selesai") {
-        if (cardSel) cardSel.classList.remove("d-none");
-        if (btnSubmit) {
-          btnSubmit.innerHTML = '<i class="bi bi-check2-circle me-1.5"></i> Simpan Status: Selesai';
-          btnSubmit.className = "btn btn-success text-white w-100 py-2.5 fw-bold shadow-sm";
-          btnSubmit.style.borderRadius = "10px";
-        }
-      } else if (val && (val.indexOf("Ditunda") !== -1 || val.indexOf("Tidak Dikerjakan") !== -1)) {
-        if (cardTun) cardTun.classList.remove("d-none");
-        if (btnSubmit) {
-          btnSubmit.innerHTML = '<i class="bi bi-pause-circle me-1.5"></i> Simpan Status: Ditunda';
-          btnSubmit.className = "btn btn-secondary text-white w-100 py-2.5 fw-bold shadow-sm";
-          btnSubmit.style.borderRadius = "10px";
-        }
-      }
-    }
-
-    function toggleAlasanTunda(val) {
-      onUpdateStatusChange(val);
-    }
-
-    function toggleInputAlasanTunda(val) {
-      const c = document.getElementById("containerInputAlasanTunda");
-      if (c) {
-        if (val && (val.indexOf("Ditunda") !== -1 || val.indexOf("Tidak Dikerjakan") !== -1)) {
-          c.classList.remove("d-none");
-        } else {
-          c.classList.add("d-none");
-        }
-      }
-
-      // Kontrol dinamis foto sesudah di Form Input Laporan Baru
-      const colSblm = document.getElementById("colInputFotoSebelum");
-      const colSsdh = document.getElementById("colInputFotoSesudah");
-      if (colSsdh && colSblm) {
-        if (val === "Selesai") {
-          colSsdh.classList.remove("d-none");
-          colSblm.className = "col-12 col-md-6";
-        } else {
-          colSsdh.classList.add("d-none");
-          colSblm.className = "col-12";
-        }
-      }
-    }
-
-    function isMobileDevice() {
-      return /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) || (window.innerWidth <= 768);
-    }
-
-    function promptChoosePhotoSource(kategori) {
-      const list = kategori === 'sebelum' ? listFotoSebelum : (kategori === 'sesudah' ? listFotoSesudah : listUpdateFotoSesudah);
-      if (list.length >= 3) {
-        Swal.fire({
-          icon: 'info',
-          title: 'Maksimal 3 Foto',
-          text: 'Batas maksimal 3 foto untuk kategori ini sudah terpenuhi. Hapus foto yang sudah ada jika ingin mengganti.',
-          confirmButtonColor: '#1D4ED8'
-        });
-        return;
-      }
-
-      Swal.fire({
-        title: 'Pilih Sumber Foto',
-        text: `Tambah Foto ${kategori === 'sebelum' ? 'Sebelum' : 'Sesudah'} (${list.length + 1} dari 3):`,
-        icon: 'question',
-        showDenyButton: true,
-        showCancelButton: true,
-        confirmButtonText: '<i class="bi bi-camera-fill me-1"></i> Buka Kamera',
-        denyButtonText: '<i class="bi bi-images me-1"></i> Buka Galeri HP / Folder',
-        cancelButtonText: 'Batal',
-        confirmButtonColor: '#1D4ED8',
-        denyButtonColor: '#0F766E',
-        cancelButtonColor: '#64748B'
-      }).then((res) => {
-        if (res.isConfirmed) {
-          triggerPhotoCapture(kategori, 'cam');
-        } else if (res.isDenied) {
-          triggerPhotoCapture(kategori, 'gal');
-        }
-      });
-    }
-
-    function triggerPhotoCapture(kategori, mode) {
-      const list = kategori === 'sebelum' ? listFotoSebelum : (kategori === 'sesudah' ? listFotoSesudah : listUpdateFotoSesudah);
-      if (list.length >= 3) {
-        Swal.fire({
-          icon: 'info',
-          title: 'Maksimal 3 Foto',
-          text: 'Batas maksimal 3 foto untuk kategori ini sudah terpenuhi. Hapus foto lama jika ingin mengganti.',
-          confirmButtonColor: '#1D4ED8'
-        });
-        return;
-      }
-
-      const camId = kategori === 'sebelum' ? 'fileFotoSebelumCam' : (kategori === 'sesudah' ? 'fileFotoSesudahCam' : (kategori === 'update_progress' ? 'fileUpdateProgressCam' : 'fileUpdateSesudahCam'));
-      const galId = kategori === 'sebelum' ? 'fileFotoSebelumGal' : (kategori === 'sesudah' ? 'fileFotoSesudahGal' : (kategori === 'update_progress' ? 'fileUpdateProgressGal' : 'fileUpdateSesudahGal'));
-
-      if (mode === 'cam') {
-        if (isMobileDevice()) {
-          const inputCam = document.getElementById(camId);
-          if (inputCam) inputCam.click();
-        } else {
-          openLaptopWebcamModalMulti(kategori, galId);
-        }
-      } else {
-        const inputGal = document.getElementById(galId);
-        if (inputGal) inputGal.click();
-      }
-    }
-
-    let currentMultiWebcamCategory = 'sebelum';
-
-    function openLaptopWebcamModalMulti(kategori, fallbackInputId) {
-      currentMultiWebcamCategory = kategori;
-      const modalEl = document.getElementById("modalLiveWebcam");
-      const modal = new bootstrap.Modal(modalEl);
-      modal.show();
-
-      document.getElementById("webcamLoading").classList.remove("d-none");
-      const video = document.getElementById("webcamVideo");
-
-      navigator.mediaDevices.getUserMedia({ 
-        video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" }, 
-        audio: false 
-      })
-      .then(function(stream) {
-        webcamStream = stream;
-        video.srcObject = stream;
-        video.onloadedmetadata = function() {
-          video.play();
-          document.getElementById("webcamLoading").classList.add("d-none");
-        };
-      })
-      .catch(function(err) {
-        document.getElementById("webcamLoading").classList.add("d-none");
-        console.warn("Webcam error:", err);
-        closeLaptopWebcam();
-        Swal.fire({
-          icon: 'info',
-          title: 'Akses Kamera Laptop',
-          text: 'Tidak dapat membuka webcam laptop (' + err.message + '). Silakan pilih file foto dari folder.',
-          confirmButtonText: 'Pilih dari Folder'
-        }).then(function() {
-          const inputFallback = document.getElementById(fallbackInputId);
-          if (inputFallback) inputFallback.click();
-        });
-      });
-    }
-
-    function captureLaptopPhoto() {
-      const video = document.getElementById("webcamVideo");
-      const canvas = document.getElementById("webcamCanvas");
-      if (!video || !webcamStream) return;
-
-      const w = video.videoWidth || 640;
-      const h = video.videoHeight || 480;
-      canvas.width = w;
-      canvas.height = h;
-
-      const ctx = canvas.getContext("2d");
-      ctx.drawImage(video, 0, 0, w, h);
-      const rawBase64 = canvas.toDataURL("image/jpeg", 0.88);
-
-      compressImage(rawBase64, 960, 0.72, function(compressedBase64) {
-        if (currentMultiWebcamCategory === 'kelengkapan_progress') {
-          if (listKelengkapanFotoProgress.length < 3) {
-            listKelengkapanFotoProgress.push({
-              id: "",
-              base64: compressedBase64,
-              thumb: compressedBase64,
-              name: "Foto Webcam " + (listKelengkapanFotoProgress.length + 1)
-            });
-            renderKelengkapanPhotoList('progress');
-          }
-          closeLaptopWebcam();
-          Swal.fire({ icon: 'success', title: 'Foto Berhasil Diambil!', timer: 1200, showConfirmButton: false });
-          return;
-        }
-        if (currentMultiWebcamCategory === 'kelengkapan_sesudah') {
-          if (listKelengkapanFotoSesudah.length < 3) {
-            listKelengkapanFotoSesudah.push({
-              id: "",
-              base64: compressedBase64,
-              thumb: compressedBase64,
-              name: "Foto Webcam " + (listKelengkapanFotoSesudah.length + 1)
-            });
-            renderKelengkapanPhotoList('sesudah');
-          }
-          closeLaptopWebcam();
-          Swal.fire({ icon: 'success', title: 'Foto Berhasil Diambil!', timer: 1200, showConfirmButton: false });
-          return;
-        }
-
-        if (currentMultiWebcamCategory === 'susulan_progress') {
-          if (listSusulanFotoProgress.length < 3) {
-            listSusulanFotoProgress.push({
-              id: "",
-              base64: compressedBase64,
-              thumb: compressedBase64,
-              name: "Foto Webcam " + (listSusulanFotoProgress.length + 1)
-            });
-            renderSusulanPhotoList();
-          }
-          closeLaptopWebcam();
-          Swal.fire({
-            icon: 'success',
-            title: 'Foto Berhasil Diambil!',
-            timer: 1200,
-            showConfirmButton: false
-          });
-          return;
-        }
-
-        const targetList = currentMultiWebcamCategory === 'sebelum' ? listFotoSebelum : (currentMultiWebcamCategory === 'sesudah' ? listFotoSesudah : (currentMultiWebcamCategory === 'update_progress' ? listUpdateFotoProgress : listUpdateFotoSesudah));
-        if (targetList.length < 3) {
-          targetList.push({
-            base64: compressedBase64,
-            previewUrl: compressedBase64,
-            name: "Foto Webcam " + (targetList.length + 1)
-          });
-          renderPhotoList(currentMultiWebcamCategory);
-        }
-        closeLaptopWebcam();
-        Swal.fire({
-          icon: 'success',
-          title: 'Foto Berhasil Diambil!',
-          timer: 1200,
-          showConfirmButton: false
-        });
-      });
-    }
-
-    function closeLaptopWebcam() {
-      if (webcamStream) {
-        webcamStream.getTracks().forEach(function(track) { track.stop(); });
-        webcamStream = null;
-      }
-      const video = document.getElementById("webcamVideo");
-      if (video) video.srcObject = null;
-      const modalEl = document.getElementById("modalLiveWebcam");
-      if (modalEl) {
-        const modal = bootstrap.Modal.getInstance(modalEl);
-        if (modal) modal.hide();
-      }
-    }
-
-    function handleMultiPhotoSelected(fileInput, kategori) {
-      const files = fileInput.files;
-      if (!files || files.length === 0) return;
-
-      const targetList = kategori === 'sebelum' ? listFotoSebelum : (kategori === 'sesudah' ? listFotoSesudah : (kategori === 'update_progress' ? listUpdateFotoProgress : listUpdateFotoSesudah));
-      const remainingSlots = 3 - targetList.length;
-
-      if (remainingSlots <= 0) {
-        Swal.fire({
-          icon: 'info',
-          title: 'Maksimal 3 Foto',
-          text: 'Batas maksimal 3 foto untuk kategori ini sudah terpenuhi. Hapus foto lama jika ingin mengganti.',
-          confirmButtonColor: '#1D4ED8'
-        });
-        fileInput.value = "";
-        return;
-      }
-
-      const filesToProcess = Array.from(files).slice(0, remainingSlots);
-      if (files.length > remainingSlots) {
-        Swal.fire({
-          icon: 'info',
-          title: 'Dibatasi Maksimal 3 Foto',
-          text: `Hanya ${remainingSlots} foto yang diproses agar tidak melebihi batas 3 foto dan menjaga kapasitas Google Drive.`,
-          timer: 3500,
-          showConfirmButton: false
-        });
-      }
-
-      let processedCount = 0;
-      showLoading("Mengompres Foto...", "Menyiapkan foto berkualitas ringan...");
-
-      filesToProcess.forEach((file) => {
-        const reader = new FileReader();
-        reader.onload = function(e) {
-          compressImage(e.target.result, 960, 0.72, function(compressedBase64) {
-            targetList.push({
-              base64: compressedBase64,
-              previewUrl: compressedBase64,
-              name: file.name || ("Foto " + (targetList.length + 1))
-            });
-            processedCount++;
-            if (processedCount === filesToProcess.length) {
-              hideLoading();
-              renderPhotoList(kategori);
-              fileInput.value = "";
-            }
-          });
-        };
-        reader.readAsDataURL(file);
-      });
-    }
-
-    function removePhoto(kategori, index) {
-      const targetList = kategori === 'sebelum' ? listFotoSebelum : (kategori === 'sesudah' ? listFotoSesudah : (kategori === 'update_progress' ? listUpdateFotoProgress : listUpdateFotoSesudah));
-      if (index >= 0 && index < targetList.length) {
-        targetList.splice(index, 1);
-        renderPhotoList(kategori);
-      }
-    }
-
-    function renderPhotoList(kategori) {
-      const targetList = kategori === 'sebelum' ? listFotoSebelum : (kategori === 'sesudah' ? listFotoSesudah : (kategori === 'update_progress' ? listUpdateFotoProgress : listUpdateFotoSesudah));
-      const containerId = kategori === 'sebelum' ? 'containerFotoSebelumList' : (kategori === 'sesudah' ? 'containerFotoSesudahList' : (kategori === 'update_progress' ? 'containerUpdateProgressList' : 'containerUpdateSesudahList'));
-      const badgeId = kategori === 'sebelum' ? 'badgeCountSebelum' : (kategori === 'sesudah' ? 'badgeCountSesudah' : (kategori === 'update_progress' ? 'badgeCountUpdateProgress' : 'badgeCountUpdateSesudah'));
-
-      const container = document.getElementById(containerId);
-      const badge = document.getElementById(badgeId);
-      if (!container) return;
-
-      const count = targetList.length;
-      if (badge) {
-        badge.innerText = `${count} / 3 Foto`;
-        if (count === 3) {
-          badge.className = "badge bg-danger text-white fw-bold";
-          badge.innerText = "3 / 3 Foto (Penuh)";
-        } else {
-          badge.className = kategori === 'sebelum' ? "badge bg-primary bg-opacity-10 text-primary fw-bold" : "badge bg-success bg-opacity-10 text-success fw-bold";
-        }
-      }
-
-      // Update backward-compatible globals
-      if (kategori === 'sebelum') base64FotoSebelum = targetList.length > 0 ? targetList[0].base64 : "";
-      else if (kategori === 'sesudah') base64FotoSesudah = targetList.length > 0 ? targetList[0].base64 : "";
-      else if (kategori === 'update_sesudah') base64UpdateFotoSesudah = targetList.length > 0 ? targetList[0].base64 : "";
-      // update_progress: no legacy compat needed
-
-      if (count === 0) {
-        if (kategori === 'update_sesudah' || kategori === 'update_progress') {
-          // Tampilan bersih dan simpel untuk form update status (tanpa kotak/tombol ganda)
-          const isProg = kategori === 'update_progress';
-          container.innerHTML = `
-            <div class="text-center py-2 px-3 text-muted small fst-italic border rounded-2 bg-white mb-2" style="border-style: dashed !important;">
-              <i class="bi bi-camera me-1 ${isProg ? 'text-warning' : 'text-success'}"></i>Belum ada foto ${isProg ? 'saat pengerjaan' : 'sesudah perbaikan'} dilampirkan.
-            </div>
-          `;
-          return;
-        }
-
-        container.innerHTML = `
-          <div class="photo-camera-card text-center p-3" onclick="promptChoosePhotoSource('${kategori}')" title="Ketuk untuk memilih Kamera atau Galeri" style="cursor: pointer; border: 2px dashed #94A3B8; border-radius: 12px; background: #F8FAFC;">
-            <div class="camera-circle-icon mx-auto mb-2" style="width: 44px; height: 44px; border-radius: 50%; background: #E2E8F0; display: flex; align-items: center; justify-content: center; font-size: 1.3rem; color: #1E293B;">
-              <i class="bi bi-camera${kategori === 'sesudah' ? '-fill text-success' : ''}"></i>
-            </div>
-            <span class="fw-bold small d-block text-dark">Foto ${kategori === 'sebelum' ? 'Sebelum' : 'Sesudah'}</span>
-            <span class="text-muted" style="font-size: 0.72rem;">Belum ada foto (Maks. 3 foto)</span>
-          </div>
-          <div class="btn-group btn-group-sm w-100 mt-2 photo-btn-group" role="group">
-            <button type="button" class="btn btn-outline-${kategori === 'sesudah' ? 'success' : 'primary'} py-2 px-1 text-truncate fw-semibold" onclick="triggerPhotoCapture('${kategori}', 'cam')" title="Buka Kamera">
-              <i class="bi bi-camera-fill me-1"></i> Kamera
-            </button>
-            <button type="button" class="btn btn-outline-secondary py-2 px-1 text-truncate fw-semibold" onclick="triggerPhotoCapture('${kategori}', 'gal')" title="Pilih dari Galeri HP / Folder">
-              <i class="bi bi-images me-1"></i> Galeri
-            </button>
-          </div>
-        `;
-        return;
-      }
-
-      let thumbsHtml = '<div class="row g-2 align-items-center">';
-      targetList.forEach((foto, idx) => {
-        thumbsHtml += `
-          <div class="col-4">
-            <div class="position-relative border rounded p-1 text-center bg-white shadow-sm h-100">
-              <span class="badge bg-dark position-absolute top-0 start-0 m-1 px-1 py-0" style="font-size: 0.65rem; border-radius: 4px; opacity: 0.85;">#${idx + 1}</span>
-              <button type="button" class="btn btn-danger position-absolute top-0 end-0 m-1 p-0 rounded-circle shadow-sm" style="width: 22px; height: 22px; line-height: 1; font-weight: bold; font-size: 0.85rem;" onclick="removePhoto('${kategori}', ${idx})" title="Hapus Foto Ini">×</button>
-              <img src="${foto.previewUrl}" class="rounded" style="width: 100%; height: 75px; object-fit: cover; cursor: pointer;" onclick="openPhotoLightbox('${foto.previewUrl}', 'Foto ${kategori === 'sebelum' ? 'Sebelum' : 'Sesudah'} ${idx + 1}')" alt="Foto ${idx + 1}">
-              <div class="text-truncate text-muted mt-1" style="font-size: 0.65rem; font-weight: 600;">Foto ${idx + 1}</div>
-            </div>
-          </div>
-        `;
-      });
-
-      if (count < 3) {
-        thumbsHtml += `
-          <div class="col-4">
-            <div class="border rounded p-2 text-center h-100 d-flex flex-column justify-content-center align-items-center" style="min-height: 98px; border-style: dashed !important; border-color: #94A3B8; background: #F8FAFC; cursor: pointer;" onclick="promptChoosePhotoSource('${kategori}')" title="Tambah foto berikutnya">
-              <i class="bi bi-plus-circle text-${kategori === 'sesudah' ? 'success' : 'primary'} fs-4 mb-1"></i>
-              <span class="fw-bold text-dark" style="font-size: 0.72rem;">+ Foto ${count + 1}</span>
-              <span class="text-muted" style="font-size: 0.62rem;">(Maks 3)</span>
-            </div>
-          </div>
-        `;
-      }
-      thumbsHtml += '</div>';
-
-      if (count < 3) {
-        thumbsHtml += `
-          <div class="btn-group btn-group-sm w-100 mt-2 photo-btn-group" role="group">
-            <button type="button" class="btn btn-outline-${kategori === 'sesudah' ? 'success' : 'primary'} py-1 px-1 text-truncate fw-semibold" onclick="triggerPhotoCapture('${kategori}', 'cam')" title="Tambah lewat Kamera">
-              <i class="bi bi-camera-fill me-1"></i> + Kamera
-            </button>
-            <button type="button" class="btn btn-outline-secondary py-1 px-1 text-truncate fw-semibold" onclick="triggerPhotoCapture('${kategori}', 'gal')" title="Tambah lewat Galeri">
-              <i class="bi bi-images me-1"></i> + Galeri
-            </button>
-          </div>
-        `;
-      } else {
-        thumbsHtml += `
-          <div class="mt-2 text-center text-muted" style="font-size: 0.72rem;">
-            <i class="bi bi-check-circle-fill text-success me-1"></i> Maksimal 3 foto telah terisi lengkap.
-          </div>
-        `;
-      }
-
-      container.innerHTML = thumbsHtml;
-    }
-
-    function compressImage(input, maxDim, quality, callback) {
-      if (typeof maxDim === "function") {
-        callback = maxDim;
-        maxDim = 960;
-        quality = 0.72;
-      }
-      if (!maxDim) maxDim = 960;
-      if (!quality) quality = 0.72;
-
-      function doCompress(base64Str) {
-        if (!base64Str || typeof base64Str !== "string") {
-          if (callback) callback(base64Str || "");
-          return;
-        }
-        const img = new Image();
-        img.onload = function() {
-          let w = img.width;
-          let h = img.height;
-          if (w > maxDim || h > maxDim) {
-            if (w > h) {
-              h = Math.round((h * maxDim) / w);
-              w = maxDim;
-            } else {
-              w = Math.round((w * maxDim) / h);
-              h = maxDim;
-            }
-          }
-          const canvas = document.createElement("canvas");
-          canvas.width = w;
-          canvas.height = h;
-          const ctx = canvas.getContext("2d");
-          ctx.drawImage(img, 0, 0, w, h);
-          if (callback) callback(canvas.toDataURL("image/jpeg", quality));
-        };
-        img.onerror = function() {
-          if (callback) callback(base64Str);
-        };
-        img.src = base64Str;
-      }
-
-      if (input instanceof Blob || input instanceof File) {
-        const r = new FileReader();
-        r.onload = function(ev) { doCompress(ev.target.result); };
-        r.onerror = function() { if (callback) callback(""); };
-        r.readAsDataURL(input);
-      } else {
-        doCompress(input);
-      }
-    }
-
-    function handleChecklistSubmit(e) {
-      e.preventDefault();
-
-      const btnSubmit = document.getElementById("btnSubmitChecklist");
-      const originalBtnHtml = btnSubmit ? btnSubmit.innerHTML : "";
-
-      // 1. Cek koneksi internet sebelum submit
-      if (!navigator.onLine) {
-        showNetworkErrorAlert();
-        return;
-      }
-
-      let petugas = "";
-      const lockedPetugas = document.getElementById("inputPetugasDirect");
-      if (lockedPetugas) {
-        petugas = lockedPetugas.value;
-      } else {
-        const sel = document.getElementById("inputPetugasSelect");
-        petugas = sel ? sel.value : "";
-        const man = document.getElementById("inputPetugasManual");
-        if (man && !man.classList.contains("d-none") && man.value.trim()) {
-          petugas = man.value.trim();
-        }
-      }
-      if (!petugas && currentUser) petugas = currentUser.nama;
-
-      const stVal = document.querySelector('input[name="statusRadio"]:checked').value;
-      const alasanTundaInput = document.getElementById("inputAlasanTundaSelect") ? document.getElementById("inputAlasanTundaSelect").value : "";
-      const catatanPimpinanInput = document.getElementById("inputCatatanPimpinan") ? document.getElementById("inputCatatanPimpinan").value.trim() : "";
-
-      const payload = {
-        tanggal: document.getElementById("inputTanggal").value,
-        petugas: petugas,
-        kategori: document.querySelector('input[name="kategoriRadio"]:checked').value,
-        objekLokasi: document.getElementById("inputObjekLokasi").value,
-        kodeAset: document.getElementById("inputKodeAset").value,
-        temuan: document.getElementById("inputTemuan").value,
-        tindakan: document.getElementById("inputTindakan").value,
-        status: stVal,
-        alasanTunda: alasanTundaInput,
-        catatanPimpinan: catatanPimpinanInput,
-        catatan: document.getElementById("inputCatatan").value,
-        fotoSebelumList: listFotoSebelum.map(f => f.base64),
-        fotoSesudahList: listFotoSesudah.map(f => f.base64),
-        fotoSebelumBase64: listFotoSebelum.length > 0 ? listFotoSebelum[0].base64 : "",
-        fotoSesudahBase64: listFotoSesudah.length > 0 ? listFotoSesudah[0].base64 : ""
-      };
-
-      // 2. Tampilkan Animasi Lingkaran Berputar (Spinner) pada Tombol & Disable Tombol
-      if (btnSubmit) {
-        btnSubmit.disabled = true;
-        btnSubmit.innerHTML = `
-          <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true" style="width: 1.25rem; height: 1.25rem; border-width: 0.22em;"></span>
-          <span>Sedang Menyimpan Laporan...</span>
-        `;
-      }
-
-      function restoreSubmitButton() {
-        if (btnSubmit) {
-          btnSubmit.disabled = false;
-          btnSubmit.innerHTML = originalBtnHtml;
-        }
-      }
-
-      // 3. Tampilkan Layar Overlay Loading dengan Spinner Berputar
-      const hasPhoto = (base64FotoSebelum && base64FotoSebelum.length > 50) || (base64FotoSesudah && base64FotoSesudah.length > 50);
-      const loadingTitle = hasPhoto 
-        ? "Mengunggah Foto ke Drive & Menyimpan ke Spreadsheet..." 
-        : "Menyimpan Data Checklist ke Google Sheets...";
-      showLoading(loadingTitle, "Mohon tunggu hingga proses selesai, jangan tutup aplikasi...");
-
-      // 4. Jalankan pengiriman ke backend
-      runBackend("submitChecklist", { payload: payload }, function(res) {
-        hideLoading();
-        restoreSubmitButton();
-
-        if (res && res.status === "success") {
-          // Segera bersihkan form isian agar pengguna tidak bingung
-          resetChecklistForm();
-
-          Swal.fire({
-            icon: "success",
-            title: "Laporan Berhasil Disimpan!",
-            text: res.message || "Data checklist dan dokumentasi foto berhasil masuk ke sistem.",
-            confirmButtonColor: "#1D4ED8"
-          }).then(() => {
-            resetChecklistForm();
-            // Pindah ke tab riwayat
-            const tabHistoryEl = document.getElementById('tab-history');
-            if (tabHistoryEl) {
-              const tabHistory = new bootstrap.Tab(tabHistoryEl);
-              tabHistory.show();
-            }
-            switchTabMobile("view-history", document.getElementById("mTabHistory"));
-            loadHistory();
-            loadDashboard();
-          });
-        } else {
-          Swal.fire({
-            icon: "error",
-            title: "Gagal Menyimpan",
-            text: (res && res.message) || "Terjadi kendala saat menyimpan data ke spreadsheet.",
-            confirmButtonColor: "#DC2626"
-          });
-        }
-      }, function(err) {
-        hideLoading();
-        restoreSubmitButton();
-
-        if (isNetworkError(err)) {
-          showNetworkErrorAlert();
-        } else {
-          Swal.fire({
-            icon: "error",
-            title: "Gagal Menyimpan",
-            text: err.message || err.toString() || "Terjadi kesalahan sistem saat menyimpan data.",
-            confirmButtonColor: "#DC2626"
-          });
-        }
-      });
-    }
-
-    function resetChecklistForm() {
-      try {
-        // 1. Reset form DOM native
-        const form = document.getElementById("checklistForm");
-        if (form) form.reset();
-
-        // 2. Bersihkan nilai seluruh text field & textarea secara eksplisit
-        const fieldsToClear = [
-          "inputObjekLokasi", "inputKodeAset", "inputTemuan", "inputTindakan",
-          "inputCatatan", "inputCatatanPimpinan", "inputPetugasManual"
-        ];
-        fieldsToClear.forEach(id => {
-          const el = document.getElementById(id);
-          if (el) el.value = "";
-        });
-
-        // 3. Reset Tanggal ke hari ini
-        const tglEl = document.getElementById("inputTanggal");
-        if (tglEl) {
-          tglEl.value = new Date().toISOString().split("T")[0];
-        }
-
-        // 4. Reset Kategori ke Sarana
-        const katSarana = document.getElementById("katSarana");
-        if (katSarana) {
-          katSarana.checked = true;
-          changeKategoriMode('Sarana');
-        }
-
-        // 5. Reset Status Radio ke Perlu Tindak Lanjut (Gunakan id yang benar: statTindak)
-        const stTindak = document.getElementById("statTindak");
-        if (stTindak) {
-          stTindak.checked = true;
-        }
-        ["statProgress", "statSelesai", "statDitunda"].forEach(sId => {
-          const el = document.getElementById(sId);
-          if (el) el.checked = false;
-        });
-
-        // Sembunyikan dan bersihkan kontainer alasan tunda
-        const cTunda = document.getElementById("containerInputAlasanTunda");
-        if (cTunda) cTunda.classList.add("d-none");
-        const selTunda = document.getElementById("inputAlasanTundaSelect");
-        if (selTunda) selTunda.selectedIndex = 0;
-
-        // 6. Reset Petugas
-        if (document.getElementById("inputPetugasManual")) {
-          document.getElementById("inputPetugasManual").classList.add("d-none");
-        }
-        const petSel = document.getElementById("inputPetugasSelect");
-        if (petSel) {
-          petSel.classList.remove("d-none");
-          populateUserDropdown();
-        }
-
-        // 7. Bersihkan galeri foto sebelum & sesudah
-        listFotoSebelum = [];
-        listFotoSesudah = [];
-        base64FotoSebelum = "";
-        base64FotoSesudah = "";
-        renderPhotoList('sebelum');
-        renderPhotoList('sesudah');
-
-        const bSblm = document.getElementById("badgeCountSebelum");
-        if (bSblm) bSblm.innerText = "0 / 3 Foto";
-        const bSsdh = document.getElementById("badgeCountSesudah");
-        if (bSsdh) bSsdh.innerText = "0 / 3 Foto";
-
-        // 8. Bersihkan input file hidden
-        const fileInputs = ["fileFotoSebelumCam", "fileFotoSebelumGal", "fileFotoSesudahCam", "fileFotoSesudahGal"];
-        fileInputs.forEach(id => {
-          const fEl = document.getElementById(id);
-          if (fEl) fEl.value = "";
-        });
-
-        // 9. Reset hint teks objek
-        const hintObjek = document.getElementById("hintObjek");
-        if (hintObjek) {
-          hintObjek.innerText = "Pilih dari Master atau ketik langsung";
-        }
-      } catch(err) {
-        console.error("Error in resetChecklistForm:", err);
-      }
-    }
-
-    // ==========================================
-    // DASHBOARD & STATS
-    // ==========================================
-    function loadDashboard() {
-      runBackend("getDashboardStatsData", { requestingUser: currentUser }, function(stats) {
-        renderDashboardStats(stats);
-      });
-
-      // Ambil alert items (Perlu Tindak Lanjut)
-      runBackend("getChecklistHistory", { filter: { status: "perlu tindak lanjut" }, requestingUser: currentUser }, function(list) {
-        renderAlertTable(list);
-      });
-    }
-
-    function renderDashboardStats(stats) {
-      if (!stats) return;
-      document.getElementById("dashTotal").innerText = stats.total || 0;
-      document.getElementById("dashSelesai").innerText = stats.selesai || 0;
-      document.getElementById("dashProgress").innerText = stats.progress || stats.onProgress || 0;
-      document.getElementById("dashTindak").innerText = stats.tindakLanjut || stats.perluTindakLanjut || 0;
-      if (document.getElementById("dashDitunda")) {
-        document.getElementById("dashDitunda").innerText = stats.ditunda || stats.ditundaCount || 0;
-      }
-      if (document.getElementById("dashPendingCount")) {
-        const pTotal = (stats.tindakLanjut || stats.perluTindakLanjut || 0) + (stats.progress || stats.onProgress || 0);
-        document.getElementById("dashPendingCount").innerText = pTotal + " Pekerjaan";
-      }
-
-      document.getElementById("dashSaranaCount").innerText = stats.sarana || 0;
-      document.getElementById("dashPrasaranaCount").innerText = stats.prasarana || 0;
-      document.getElementById("dashProyekCount").innerText = stats.proyek || 0;
-
-      const total = stats.total || 1;
-      document.getElementById("barSarana").style.width = Math.round(((stats.sarana || 0) / total) * 100) + "%";
-      document.getElementById("barPrasarana").style.width = Math.round(((stats.prasarana || 0) / total) * 100) + "%";
-      document.getElementById("barProyek").style.width = Math.round(((stats.proyek || 0) / total) * 100) + "%";
-
-      // Update badge cakupan petugas di dashboard
-      const badgePet = document.getElementById("petugasFilterBadge");
-      if (badgePet) {
-        const isAdmin = currentUser && currentUser.role && (currentUser.role.toLowerCase().indexOf("admin") !== -1 || currentUser.role.toLowerCase().indexOf("pengawas") !== -1);
-        badgePet.innerText = isAdmin ? "Seluruh Tim" : (currentUser && currentUser.nama ? currentUser.nama : "Pribadi");
-      }
-
-      // Render rekap per petugas
-      renderPetugasBreakdown(stats.perPetugas || stats.petugasBreakdown);
-    }
-
-    function renderPetugasBreakdown(petugasMap) {
-      const container = document.getElementById("perPetugasContainer");
-      if (!container) return;
-      if (!petugasMap || Object.keys(petugasMap).length === 0) {
-        container.innerHTML = '<span class="text-muted fst-italic">Belum ada input dari petugas.</span>';
-        return;
-      }
-
-      let html = '<div class="list-group list-group-flush">';
-      for (const [nama, data] of Object.entries(petugasMap)) {
-        html += `
-          <div class="list-group-item px-0 py-2 d-flex justify-content-between align-items-center">
-            <div>
-              <span class="fw-semibold text-dark"><i class="bi bi-person-badge text-secondary me-1"></i>${escapeHtml(nama)}</span>
-              <div class="text-muted" style="font-size: 0.72rem;">
-                Sarana: <b>${data.sarana || 0}</b> | Prasarana: <b>${data.prasarana || 0}</b> | Proyek: <b>${data.proyek || 0}</b>
-              </div>
-            </div>
-            <span class="badge bg-primary rounded-pill">${data.total || 0} input</span>
-          </div>
-        `;
-      }
-      html += '</div>';
-      container.innerHTML = html;
-    }
-
-    function renderAlertTable(list) {
-      if (list && Array.isArray(list)) {
-        list.forEach(item => { if (item && item.id) globalItemsCache[item.id] = item; });
-      }
-      const tbody = document.getElementById("dashAlertTable");
-      if (!list || list.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="4" class="text-center text-muted py-3"><i class="bi bi-check2-all text-success me-1"></i> Semua pekerjaan sarpras dalam kondisi aman & tuntas.</td></tr>';
-        return;
-      }
-
-      let html = "";
-      list.slice(0, 5).forEach(item => {
-        html += `
-          <tr>
-            <td>
-              <div class="fw-semibold text-dark">${escapeHtml(item.objekLokasi)}</div>
-              <small class="text-muted">${escapeHtml(item.kodeAset || '-')}</small>
-            </td>
-            <td><span class="text-danger">${escapeHtml(item.temuan)}</span></td>
-            <td>${escapeHtml(item.petugas || '-')}</td>
-            <td>
-              <button class="btn btn-sm btn-outline-primary" onclick="showDetailModal('${item.id}')">
-                <i class="bi bi-eye"></i> Tangani
-              </button>
-            </td>
-          </tr>
-        `;
-      });
-      tbody.innerHTML = html;
-    }
-
-    // ==========================================
-    // RIWAYAT & FILTER
-    // ==========================================
-    function loadHistory() {
-      showLoading("Memuat riwayat dari Google Sheets...");
-      const isAdmin = currentUser && currentUser.role && 
-        (currentUser.role.toLowerCase().indexOf("admin") !== -1 || currentUser.role.toLowerCase().indexOf("pengawas") !== -1);
-      
-      const filterPayload = {};
-      if (!isAdmin && currentUser && currentUser.nama) {
-        filterPayload.petugas = currentUser.nama;
-      }
-
-      runBackend("getChecklistHistory", { filter: filterPayload, requestingUser: currentUser }, function(data) {
-        hideLoading();
-        if (Array.isArray(data)) {
-          currentHistoryData = data;
-        } else if (data && Array.isArray(data.data)) {
-          currentHistoryData = data.data;
-        } else if (data && data.status === "error") {
-          console.warn("Pemberitahuan server riwayat:", data.message);
-          currentHistoryData = [];
-        } else {
-          currentHistoryData = [];
-        }
-
-        try {
-          (Array.isArray(currentHistoryData) ? currentHistoryData : []).forEach(item => {
-            if (item && item.id) globalItemsCache[item.id] = item;
-          });
-        } catch(e) {
-          console.warn("Gagal update cache riwayat:", e);
-        }
-
-        try {
-          populatePetugasFilter();
-        } catch(e) {
-          console.warn("Gagal isi filter petugas:", e);
-        }
-
-        try {
-          filterHistoryLocal();
-        } catch(e) {
-          console.warn("Gagal filter lokal riwayat:", e);
-        }
-      }, function(err) {
-        hideLoading();
-        console.warn("Kendala memuat riwayat:", err);
-        currentHistoryData = [];
-        filterHistoryLocal();
-      });
-    }
-
-    // ==========================================
-    // HELPER FILTER TANGGAL & STATUS PINTAS
-    // ==========================================
-    function extractISODate(val) {
-      if (!val) return "";
-      const s = String(val).trim();
-      const mIso = s.match(/(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
-      if (mIso) {
-        return mIso[1] + "-" + mIso[2].padStart(2, "0") + "-" + mIso[3].padStart(2, "0");
-      }
-      const mId = s.match(/(\d{1,2})[-/](\d{1,2})[-/](\d{4})/);
-      if (mId) {
-        return mId[3] + "-" + mId[2].padStart(2, "0") + "-" + mId[1].padStart(2, "0");
-      }
-      return "";
-    }
-
-    function setFilterDateToday() {
-      const now = new Date();
-      const yyyy = now.getFullYear();
-      const mm = String(now.getMonth() + 1).padStart(2, "0");
-      const dd = String(now.getDate()).padStart(2, "0");
-      const todayStr = `${yyyy}-${mm}-${dd}`;
-      const startEl = document.getElementById("filterStartDate");
-      const endEl = document.getElementById("filterEndDate");
-      if (startEl) startEl.value = todayStr;
-      if (endEl) endEl.value = todayStr;
-      filterHistoryLocal();
-    }
-
-    function resetFilterDate() {
-      const startEl = document.getElementById("filterStartDate");
-      const endEl = document.getElementById("filterEndDate");
-      if (startEl) startEl.value = "";
-      if (endEl) endEl.value = "";
-      filterHistoryLocal();
-    }
-
-    function filterHistoryLocal() {
-      const kw = (document.getElementById("filterKeyword") ? document.getElementById("filterKeyword").value : "").toLowerCase().trim();
-      const kat = (document.getElementById("filterKategori") ? document.getElementById("filterKategori").value : "semua").toLowerCase();
-      const stat = (document.getElementById("filterStatus") ? document.getElementById("filterStatus").value : "semua").toLowerCase();
-      
-      const rawStart = document.getElementById("filterStartDate") ? document.getElementById("filterStartDate").value : "";
-      const rawEnd = document.getElementById("filterEndDate") ? document.getElementById("filterEndDate").value : "";
-      let cleanStart = extractISODate(rawStart);
-      let cleanEnd = extractISODate(rawEnd);
-
-      // Otomatis balik urutan jika pengguna salah memilih tanggal mulai lebih baru daripada tanggal akhir
-      if (cleanStart && cleanEnd && cleanStart > cleanEnd) {
-        const tmp = cleanStart;
-        cleanStart = cleanEnd;
-        cleanEnd = tmp;
-      }
-
-      const isAdmin = currentUser && currentUser.role && 
-        (currentUser.role.toLowerCase().indexOf("admin") !== -1 || currentUser.role.toLowerCase().indexOf("pengawas") !== -1);
-
-      // Tentukan filter petugas:
-      let petugas = "semua";
-      if (!isAdmin && currentUser && currentUser.nama) {
-        // Petugas Lapangan WAJIB selalu terkunci ke data miliknya sendiri
-        petugas = currentUser.nama.toLowerCase().trim();
-      } else {
-        const filterPetugasBox = document.getElementById("filterPetugasContainer");
-        const isPetugasFilterActive = filterPetugasBox && !filterPetugasBox.classList.contains("d-none");
-        petugas = (isPetugasFilterActive && document.getElementById("filterPetugas") ? document.getElementById("filterPetugas").value : "semua").toLowerCase().trim();
-      }
-
-      const filtered = (Array.isArray(currentHistoryData) ? currentHistoryData : []).filter(item => {
-        // 1. ISOLASI PETUGAS LAPANGAN:
-        if (!isAdmin && currentUser && currentUser.nama) {
-          const itemPet = (item.petugas || "").toLowerCase().trim();
-          const userPet = currentUser.nama.toLowerCase().trim();
-          if (itemPet !== userPet && itemPet.indexOf(userPet) === -1) return false;
-        } else if (petugas !== "semua") {
-          const pLow = (item.petugas || "").toLowerCase().trim();
-          if (pLow.indexOf(petugas) === -1) return false;
-        }
-
-        // 2. FILTER KATEGORI:
-        if (kat !== "semua") {
-          const kLow = (item.kategori || "").toLowerCase().trim();
-          if (kat === "prasarana" && kLow.indexOf("prasarana") === -1) return false;
-          if (kat === "sarana" && (kLow.indexOf("prasarana") !== -1 || kLow.indexOf("sarana") === -1)) return false;
-          if (kat === "proyek" && kLow.indexOf("proyek") === -1) return false;
-        }
-
-        // 3. FILTER STATUS (LENGKAP SEMUA 4 STATUS):
-        if (stat !== "semua") {
-          const sLow = (item.status || "").toLowerCase().trim();
-          if (stat === "selesai") {
-            if (sLow.indexOf("selesai") === -1) return false;
-          } else if (stat === "on progress") {
-            if (sLow.indexOf("progress") === -1 && sLow.indexOf("proses") === -1 && sLow.indexOf("pengerjaan") === -1) return false;
-          } else if (stat === "perlu tindak lanjut") {
-            if (sLow.indexOf("tindak") === -1 && sLow.indexOf("lanjut") === -1 && sLow.indexOf("baru") === -1 && sLow.indexOf("open") === -1) return false;
-          } else if (stat === "ditunda") {
-            if (sLow.indexOf("tunda") === -1 && sLow.indexOf("tidak dikerjakan") === -1 && sLow.indexOf("pending") === -1 && sLow.indexOf("hold") === -1) return false;
-          } else {
-            if (sLow.indexOf(stat) === -1) return false;
-          }
-        }
-
-        // 4. PENCARIAN KATA KUNCI (KEYWORD PADA SEMUA BIDANG TERMASUK ID & CATATAN):
-        if (kw) {
-          const combined = [
-            item.id || "",
-            item.objekLokasi || "",
-            item.kodeAset || "",
-            item.temuan || "",
-            item.tindakan || "",
-            item.petugas || "",
-            item.catatan || "",
-            item.kategori || "",
-            item.status || "",
-            item.durasiPenanganan || ""
-          ].join(" ").toLowerCase();
-          if (combined.indexOf(kw) === -1) return false;
-        }
-
-        // 5. RENTANG TANGGAL (PRESISI HARI TUNGGAL MAUPUN RENTANG):
-        const itemDate = extractISODate(item.tanggal || item.timestamp);
-        if (cleanStart && (!itemDate || itemDate < cleanStart)) return false;
-        if (cleanEnd && (!itemDate || itemDate > cleanEnd)) return false;
-
-        return true;
-      });
-
-      lastFilteredHistoryData = filtered;
-
-      const countValEl = document.getElementById("filterCountVal");
-      const totalValEl = document.getElementById("filterTotalVal");
-      if (countValEl && totalValEl) {
-        countValEl.innerText = filtered.length;
-        totalValEl.innerText = (Array.isArray(currentHistoryData) ? currentHistoryData.length : 0);
-      }
-
-      renderHistoryTable(filtered);
-    }
-
-    function resetFilterHistory() {
-      if (document.getElementById("filterKeyword")) document.getElementById("filterKeyword").value = "";
-      if (document.getElementById("filterKategori")) document.getElementById("filterKategori").value = "semua";
-      if (document.getElementById("filterStatus")) document.getElementById("filterStatus").value = "semua";
-      if (document.getElementById("filterPetugas")) document.getElementById("filterPetugas").value = "semua";
-      if (document.getElementById("filterStartDate")) document.getElementById("filterStartDate").value = "";
-      if (document.getElementById("filterEndDate")) document.getElementById("filterEndDate").value = "";
-      if (document.getElementById("filterTandaTangan")) document.getElementById("filterTandaTangan").value = "keduanya";
-      updateQuickStatusButtons("semua");
-      filterHistoryLocal();
-    }
-
-    // ==========================================
-    // EDIT / KOREKSI DATA LAPORAN (KHUSUS ADMIN)
-    // ==========================================
-        let listEditFotoSebelum = [];
-    let listEditFotoSesudah = [];
-    let listEditFotoProgress = [];
-
-    function renderEditPhotoList(kategori) {
-      const isSblm = kategori === 'sebelum';
-      const isProgress = kategori === 'progress';
-      const list = isSblm ? listEditFotoSebelum : (isProgress ? listEditFotoProgress : listEditFotoSesudah);
-      const container = document.getElementById(isSblm ? "containerEditFotoSebelumList" : (isProgress ? "containerEditFotoProgressList" : "containerEditFotoSesudahList"));
-      const badge = document.getElementById(isSblm ? "badgeEditCountSebelum" : (isProgress ? "badgeEditCountProgress" : "badgeEditCountSesudah"));
-      
-      if (badge) {
-        badge.innerText = `${list.length} / 3 Foto`;
-      }
-      if (!container) return;
-
-      if (list.length === 0) {
-        container.innerHTML = `<div class="text-muted text-center py-2 small fst-italic border rounded-2 bg-white"><i class="bi bi-image me-1"></i>Belum ada foto ${isSblm ? 'sebelum' : (isProgress ? 'saat pengerjaan' : 'sesudah')}.</div>`;
-        return;
-      }
-
-      let html = '<div class="d-flex flex-wrap gap-2">';
-      list.forEach((f, idx) => {
-        const src = f.base64 || f.thumb || (f.id ? "https://lh3.googleusercontent.com/d/" + f.id : "");
-        html += `
-          <div class="position-relative border rounded-2 bg-white p-1 shadow-sm" style="width: 70px; height: 70px;">
-            <img src="${escapeHtml(src)}" class="w-100 h-100 rounded-1" style="object-fit: cover;" onerror="this.src='data:image/svg+xml;utf8,<svg xmlns=\'http://www.w3.org/2000/svg\' width=\'70\' height=\'70\' fill=\'%23ccc\'><rect width=\'70\' height=\'70\' fill=\'%23f0f0f0\'/><text x=\'50%\' y=\'50%\' dominant-baseline=\'middle\' text-anchor=\'middle\' font-size=\'10\'>Foto</text></svg>'">
-            <button type="button" class="btn btn-danger btn-sm p-0 position-absolute top-0 end-0 rounded-circle shadow" style="width: 20px; height: 20px; transform: translate(30%, -30%); line-height: 1;" onclick="removeEditPhoto('${kategori}', ${idx})" title="Hapus foto ini">
-              <i class="bi bi-x small"></i>
-            </button>
-          </div>
-        `;
-      });
-      html += '</div>';
-      container.innerHTML = html;
-    }
-
-    function removeEditPhoto(kategori, index) {
-      if (kategori === 'sebelum') {
-        listEditFotoSebelum.splice(index, 1);
-        renderEditPhotoList('sebelum');
-      } else if (kategori === 'progress') {
-        listEditFotoProgress.splice(index, 1);
-        renderEditPhotoList('progress');
-      } else {
-        listEditFotoSesudah.splice(index, 1);
-        renderEditPhotoList('sesudah');
-      }
-    }
-
-    function triggerEditPhotoUpload(kategori) {
-      const list = kategori === 'sebelum' ? listEditFotoSebelum : (kategori === 'progress' ? listEditFotoProgress : listEditFotoSesudah);
-      if (list.length >= 3) {
-        Swal.fire({
-          icon: 'info',
-          title: 'Maksimal 3 Foto',
-          text: 'Maksimal 3 foto untuk kategori ini sudah terpenuhi. Hapus foto yang ada terlebih dahulu jika ingin mengganti.',
-          confirmButtonColor: '#1D4ED8'
-        });
-        return;
-      }
-      const inp = document.getElementById(kategori === 'sebelum' ? "fileEditFotoSebelum" : (kategori === 'progress' ? "fileEditFotoProgress" : "fileEditFotoSesudah"));
-      if (inp) {
-        inp.value = "";
-        inp.click();
-      }
-    }
-
-    function handleEditPhotoSelected(fileInput, kategori) {
-      const files = fileInput.files;
-      if (!files || files.length === 0) return;
-      const targetList = kategori === 'sebelum' ? listEditFotoSebelum : (kategori === 'progress' ? listEditFotoProgress : listEditFotoSesudah);
-      const remainingSlots = 3 - targetList.length;
-
-      if (remainingSlots <= 0) {
-        Swal.fire({
-          icon: 'info',
-          title: 'Maksimal 3 Foto',
-          text: 'Maksimal 3 foto untuk kategori ini sudah terpenuhi.',
-          confirmButtonColor: '#1D4ED8'
-        });
-        fileInput.value = "";
-        return;
-      }
-
-      const filesToProcess = Array.from(files).slice(0, remainingSlots);
-      let processedCount = 0;
-      let isDone = false;
-      showLoading("Mengompres Foto...", "Menyiapkan foto berkualitas ringan...");
-
-      // Batas waktu pengaman maksimal 10 detik agar tidak membeku jika file korup
-      const safetyCompressTimer = setTimeout(function() {
-        if (!isDone) {
-          isDone = true;
-          hideLoading();
-          renderEditPhotoList(kategori);
-          fileInput.value = "";
-        }
-      }, 10000);
-
-      function checkAllProcessed() {
-        processedCount++;
-        if (processedCount >= filesToProcess.length && !isDone) {
-          isDone = true;
-          clearTimeout(safetyCompressTimer);
-          hideLoading();
-          renderEditPhotoList(kategori);
-          fileInput.value = "";
-        }
-      }
-
-      filesToProcess.forEach(file => {
-        const reader = new FileReader();
-        reader.onload = function(e) {
-          compressImage(e.target.result, 960, 0.72, function(compressedBase64) {
-            if (targetList.length < 3 && compressedBase64) {
-              targetList.push({
-                base64: compressedBase64,
-                thumb: compressedBase64,
-                name: file.name || ("Foto " + (targetList.length + 1))
-              });
-            }
-            checkAllProcessed();
-          });
-        };
-        reader.onerror = function() {
-          checkAllProcessed();
-        };
-        reader.readAsDataURL(file);
-      });
     }
 
     function onEditModalStatusChange(val) {
@@ -5200,11 +2550,13 @@ function openEditChecklistModal(id) {
         return;
       }
 
-      const item = globalItemsCache[id] || (Array.isArray(currentHistoryData) ? currentHistoryData.find(x => x.id === id) : null);
+      // Prioritaskan data riwayat terkini (fresh), hindari cache lama
+      const item = (Array.isArray(currentHistoryData) ? currentHistoryData.find(x => x.id === id) : null) || globalItemsCache[id];
       if (!item) {
         Swal.fire("Peringatan", "Data laporan tidak ditemukan.", "warning");
         return;
       }
+      if (item && item.id) globalItemsCache[item.id] = item;
 
       // Tutup modal detail jika sedang terbuka
       const modalDetailEl = document.getElementById("modalDetail");
@@ -5259,7 +2611,30 @@ function openEditChecklistModal(id) {
         selPet.appendChild(opt);
       }
 
-      document.getElementById("editChecklistStatus").value = item.status || "Perlu Tindak Lanjut";
+      // Kunci & pilih status live yang akurat
+      const statusSelect = document.getElementById("editChecklistStatus");
+      const rawStatus = String(item.status || "").trim();
+      statusSelect.dataset.originalStatus = rawStatus;
+      let matchedStatus = false;
+      for (let i = 0; i < statusSelect.options.length; i++) {
+        if (statusSelect.options[i].value.toLowerCase() === rawStatus.toLowerCase()) {
+          statusSelect.selectedIndex = i;
+          matchedStatus = true;
+          break;
+        }
+      }
+      if (!matchedStatus) {
+        const stLow = rawStatus.toLowerCase();
+        if (stLow.indexOf("progress") !== -1) {
+          statusSelect.value = "On Progress";
+        } else if (stLow.indexOf("selesai") !== -1) {
+          statusSelect.value = "Selesai";
+        } else if (stLow.indexOf("tunda") !== -1 || stLow.indexOf("tidak dikerjakan") !== -1) {
+          statusSelect.value = "Ditunda / Tidak Dikerjakan";
+        } else {
+          statusSelect.value = "Perlu Tindak Lanjut";
+        }
+      }
       document.getElementById("editChecklistTemuan").value = item.temuan || "";
       
       // Auto-populate bidang tindakan terstruktur (Awal, Progres, Selesai)
@@ -5332,83 +2707,312 @@ function openEditChecklistModal(id) {
       editModal.show();
     }
 
+    
+    let listEditFotoSebelum = [];
+    let listEditFotoSesudah = [];
+    let listEditFotoProgress = [];
+
+    function triggerEditPhotoUpload(kategori) {
+      let currentList = [];
+      let inputId = "";
+      if (kategori === 'sebelum') {
+        currentList = listEditFotoSebelum;
+        inputId = "fileEditFotoSebelum";
+      } else if (kategori === 'progress') {
+        currentList = listEditFotoProgress;
+        inputId = "fileEditFotoProgress";
+      } else if (kategori === 'sesudah') {
+        currentList = listEditFotoSesudah;
+        inputId = "fileEditFotoSesudah";
+      }
+
+      if (currentList.length >= 3) {
+        Swal.fire({
+          icon: 'info',
+          title: 'Maksimal 3 Foto',
+          text: 'Maksimal 3 foto untuk kategori ini sudah terpenuhi. Hapus salah satu foto jika ingin mengganti.',
+          confirmButtonColor: '#1D4ED8'
+        });
+        return;
+      }
+
+      const inp = document.getElementById(inputId);
+      if (inp) {
+        inp.value = "";
+        inp.click();
+      }
+    }
+
+    function handleEditPhotoSelected(fileInput, kategori) {
+      const files = fileInput.files;
+      if (!files || files.length === 0) return;
+
+      let currentList = [];
+      if (kategori === 'sebelum') currentList = listEditFotoSebelum;
+      else if (kategori === 'progress') currentList = listEditFotoProgress;
+      else if (kategori === 'sesudah') currentList = listEditFotoSesudah;
+
+      const remainingSlots = 3 - currentList.length;
+      if (remainingSlots <= 0) {
+        Swal.fire({
+          icon: 'info',
+          title: 'Maksimal 3 Foto',
+          text: 'Maksimal 3 foto sudah terpenuhi.',
+          confirmButtonColor: '#1D4ED8'
+        });
+        fileInput.value = "";
+        return;
+      }
+
+      const filesToProcess = Array.from(files).slice(0, remainingSlots);
+      let isDone = false;
+      showLoading("Mengompres Foto...", "Menyiapkan foto berkualitas ringan...");
+
+      const safetyTimer = setTimeout(function() {
+        if (!isDone) {
+          isDone = true;
+          hideLoading();
+          renderEditPhotoList(kategori);
+          fileInput.value = "";
+        }
+      }, 10000);
+
+      let processedCount = 0;
+      filesToProcess.forEach(function(file) {
+        const reader = new FileReader();
+        reader.onload = function(e) {
+          const rawBase64 = e.target.result;
+          if (typeof compressImage === 'function') {
+            compressImage(rawBase64, 960, 0.72, function(compressedBase64) {
+              if (!isDone) {
+                currentList.push({
+                  id: "",
+                  thumb: compressedBase64,
+                  base64: compressedBase64,
+                  name: file.name
+                });
+                processedCount++;
+                if (processedCount >= filesToProcess.length) {
+                  isDone = true;
+                  clearTimeout(safetyTimer);
+                  hideLoading();
+                  renderEditPhotoList(kategori);
+                  fileInput.value = "";
+                }
+              }
+            });
+          } else {
+            if (!isDone) {
+              currentList.push({
+                id: "",
+                thumb: rawBase64,
+                base64: rawBase64,
+                name: file.name
+              });
+              processedCount++;
+              if (processedCount >= filesToProcess.length) {
+                isDone = true;
+                clearTimeout(safetyTimer);
+                hideLoading();
+                renderEditPhotoList(kategori);
+                fileInput.value = "";
+              }
+            }
+          }
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    function renderEditPhotoList(kategori) {
+      let currentList = [];
+      let containerId = "";
+      let badgeId = "";
+      let labelText = "";
+      let badgeClass = "";
+
+      if (kategori === 'sebelum') {
+        currentList = listEditFotoSebelum;
+        containerId = "containerEditFotoSebelumList";
+        badgeId = "badgeEditCountSebelum";
+        labelText = "sebelum";
+        badgeClass = currentList.length > 0 ? "bg-primary text-white" : "bg-primary bg-opacity-10 text-primary";
+      } else if (kategori === 'progress') {
+        currentList = listEditFotoProgress;
+        containerId = "containerEditFotoProgressList";
+        badgeId = "badgeEditCountProgress";
+        labelText = "pengerjaan/progress";
+        badgeClass = currentList.length > 0 ? "bg-warning bg-opacity-25 text-dark border border-warning" : "bg-warning bg-opacity-10 text-dark";
+      } else if (kategori === 'sesudah') {
+        currentList = listEditFotoSesudah;
+        containerId = "containerEditFotoSesudahList";
+        badgeId = "badgeEditCountSesudah";
+        labelText = "sesudah";
+        badgeClass = currentList.length > 0 ? "bg-success text-white" : "bg-success bg-opacity-10 text-success";
+      }
+
+      const container = document.getElementById(containerId);
+      const badge = document.getElementById(badgeId);
+
+      if (badge) {
+        badge.innerText = currentList.length + ' / 3 Foto';
+        badge.className = 'badge ' + badgeClass + ' fw-bold';
+      }
+
+      if (!container) return;
+
+      if (currentList.length === 0) {
+        container.innerHTML = `
+          <div class="py-2.5 px-2 bg-white text-center text-muted rounded border border-dashed small" style="font-size:0.75rem;">
+            <i class="bi bi-camera text-secondary fs-5 d-block mb-1"></i>Belum ada foto ${labelText}
+          </div>
+        `;
+        return;
+      }
+
+      let html = '<div class="d-flex flex-wrap gap-2">';
+      currentList.forEach((f, idx) => {
+        const imgSrc = f.thumb || f.base64 || (f.id ? ("https://lh3.googleusercontent.com/d/" + f.id) : "");
+        const titleName = f.name || ("Foto " + (idx + 1));
+        html += `
+          <div class="position-relative border rounded overflow-hidden shadow-xs bg-white" style="width: 72px; height: 72px;">
+            <img src="${imgSrc}" class="w-100 h-100" style="object-fit: cover; cursor: pointer;" title="${escapeHtml(titleName)}" onclick="viewImageFullscreen('${imgSrc}', '${escapeHtml(titleName)}')">
+            <button type="button" class="btn btn-danger btn-sm p-0 position-absolute top-0 end-0 rounded-circle m-1 d-flex align-items-center justify-content-center shadow" style="width: 20px; height: 20px; font-size: 11px;" onclick="removeEditPhoto('${kategori}', ${idx})" title="Hapus foto ini">
+              <i class="bi bi-x"></i>
+            </button>
+          </div>
+        `;
+      });
+      html += '</div>';
+      container.innerHTML = html;
+    }
+
+    function removeEditPhoto(kategori, index) {
+      let currentList = [];
+      if (kategori === 'sebelum') currentList = listEditFotoSebelum;
+      else if (kategori === 'progress') currentList = listEditFotoProgress;
+      else if (kategori === 'sesudah') currentList = listEditFotoSesudah;
+
+      if (index >= 0 && index < currentList.length) {
+        currentList.splice(index, 1);
+        renderEditPhotoList(kategori);
+      }
+    }
+
+    function viewImageFullscreen(src, title) {
+      if (typeof openPhotoLightbox === 'function') {
+        openPhotoLightbox(src, title || 'Foto', src);
+      }
+    }
+
     function handleSaveEditChecklist(e) {
       e.preventDefault();
       const btn = document.getElementById("btnSaveEditChecklist");
       const origHtml = btn ? btn.innerHTML : "";
-      if (btn) {
-        btn.disabled = true;
-        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Menyimpan...';
-      }
 
+      const origSt = document.getElementById("editChecklistStatus")?.dataset?.originalStatus || "";
       const stVal = document.getElementById("editChecklistStatus").value;
-      const tAwal = (document.getElementById("editChecklistTindakanAwal")?.value || "").trim();
-      const tProg = (document.getElementById("editChecklistTindakanProgress")?.value || "").trim();
-      const tSel = (document.getElementById("editChecklistTindakanSelesai")?.value || "").trim();
-      const combinedTindakan = buildCombinedTindakan(tAwal, tProg, tSel);
 
-      let catatanVal = (document.getElementById("editChecklistCatatan")?.value || "").trim();
-      if (stVal && (stVal.indexOf("Ditunda") !== -1 || stVal.indexOf("Tidak Dikerjakan") !== -1)) {
-        const alasanSel = document.getElementById("editChecklistAlasanTundaSelect") ? document.getElementById("editChecklistAlasanTundaSelect").value : "";
-        if (alasanSel && catatanVal.indexOf(alasanSel) === -1) {
-          catatanVal = `[Alasan: ${alasanSel}] ${catatanVal}`.trim();
+      function doSubmit() {
+        if (btn) {
+          btn.disabled = true;
+          btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Menyimpan...';
         }
+
+        const activeStatusVal = document.getElementById("editChecklistStatus").value;
+        const tAwal = (document.getElementById("editChecklistTindakanAwal")?.value || "").trim();
+        const tProg = (document.getElementById("editChecklistTindakanProgress")?.value || "").trim();
+        const tSel = (document.getElementById("editChecklistTindakanSelesai")?.value || "").trim();
+        const combinedTindakan = buildCombinedTindakan(tAwal, tProg, tSel);
+
+        let catatanVal = (document.getElementById("editChecklistCatatan")?.value || "").trim();
+        if (activeStatusVal && (activeStatusVal.indexOf("Ditunda") !== -1 || activeStatusVal.indexOf("Tidak Dikerjakan") !== -1)) {
+          const alasanSel = document.getElementById("editChecklistAlasanTundaSelect") ? document.getElementById("editChecklistAlasanTundaSelect").value : "";
+          if (alasanSel && catatanVal.indexOf(alasanSel) === -1) {
+            catatanVal = `[Alasan: ${alasanSel}] ${catatanVal}`.trim();
+          }
+        }
+
+        const payload = {
+          id: document.getElementById("editChecklistId").value,
+          tanggal: document.getElementById("editChecklistTanggal").value,
+          kategori: document.getElementById("editChecklistKategori").value,
+          objekLokasi: document.getElementById("editChecklistObjek").value.trim(),
+          kodeAset: document.getElementById("editChecklistKodeAset").value.trim(),
+          petugas: document.getElementById("editChecklistPetugas").value.trim(),
+          status: activeStatusVal,
+          waktuMulai: document.getElementById("editChecklistWaktuMulai") ? document.getElementById("editChecklistWaktuMulai").value : "",
+          waktuSelesai: document.getElementById("editChecklistWaktuSelesai") ? document.getElementById("editChecklistWaktuSelesai").value : "",
+          temuan: document.getElementById("editChecklistTemuan").value.trim(),
+          tindakan: combinedTindakan,
+          catatan: catatanVal,
+          fotoSebelumList: listEditFotoSebelum,
+          fotoSesudahList: listEditFotoSesudah,
+          fotoProgressList: listEditFotoProgress
+        };
+
+        showLoading("Menyimpan koreksi laporan...", "Memperbarui database Google Sheets...");
+        runBackend("updateChecklistDetails", { payload: payload, requestingUser: currentUser }, function(res) {
+          hideLoading();
+          if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = origHtml;
+          }
+
+          if (res && res.status === "success") {
+            const editModalEl = document.getElementById("modalEditChecklist");
+            const editInst = bootstrap.Modal.getInstance(editModalEl);
+            if (editInst) editInst.hide();
+
+            Swal.fire({
+              icon: "success",
+              title: "Data Berhasil Dikoreksi!",
+              text: res.message || "Data laporan telah diperbarui di sistem.",
+              confirmButtonColor: "#1D4ED8"
+            });
+            loadHistory();
+            loadDashboard();
+          } else {
+            Swal.fire("Gagal", (res && res.message) || "Gagal mengoreksi data laporan.", "error");
+          }
+        }, function(err) {
+          hideLoading();
+          if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = origHtml;
+          }
+          if (isNetworkError(err)) {
+            showNetworkErrorAlert();
+          } else {
+            Swal.fire("Error", err.message || err.toString(), "error");
+          }
+        });
       }
 
-      const payload = {
-        id: document.getElementById("editChecklistId").value,
-        tanggal: document.getElementById("editChecklistTanggal").value,
-        kategori: document.getElementById("editChecklistKategori").value,
-        objekLokasi: document.getElementById("editChecklistObjek").value.trim(),
-        kodeAset: document.getElementById("editChecklistKodeAset").value.trim(),
-        petugas: document.getElementById("editChecklistPetugas").value.trim(),
-        status: stVal,
-        waktuMulai: document.getElementById("editChecklistWaktuMulai") ? document.getElementById("editChecklistWaktuMulai").value : "",
-        waktuSelesai: document.getElementById("editChecklistWaktuSelesai") ? document.getElementById("editChecklistWaktuSelesai").value : "",
-        temuan: document.getElementById("editChecklistTemuan").value.trim(),
-        tindakan: combinedTindakan,
-        catatan: catatanVal,
-        fotoSebelumList: listEditFotoSebelum,
-        fotoSesudahList: listEditFotoSesudah,
-        fotoProgressList: listEditFotoProgress
-      };
+      // Proteksi Pengaman: Jika tiket sedang On Progress / Selesai tapi dropdown terpilih Perlu Tindak Lanjut
+      if ((origSt === "On Progress" || origSt === "Selesai") && stVal === "Perlu Tindak Lanjut") {
+        Swal.fire({
+          icon: "warning",
+          title: "Konfirmasi Penurunan Status",
+          html: "Laporan ini saat ini berstatus <b>" + origSt + "</b> dan sedang dikerjakan teknisi di lapangan.<br><br>Apakah Anda sengaja ingin menurunkan statusnya kembali ke <b>Perlu Tindak Lanjut</b>?",
+          showCancelButton: true,
+          confirmButtonText: "Ya, Turunkan Status",
+          cancelButtonText: "Batal (Tetap " + origSt + ")",
+          confirmButtonColor: "#DC2626",
+          cancelButtonColor: "#1D4ED8"
+        }).then((result) => {
+          if (result.isConfirmed) {
+            doSubmit();
+          } else {
+            document.getElementById("editChecklistStatus").value = origSt;
+            onEditModalStatusChange(origSt);
+            doSubmit();
+          }
+        });
+        return;
+      }
 
-      showLoading("Menyimpan koreksi laporan...", "Memperbarui database Google Sheets...");
-      runBackend("updateChecklistDetails", { payload: payload, requestingUser: currentUser }, function(res) {
-        hideLoading();
-        if (btn) {
-          btn.disabled = false;
-          btn.innerHTML = origHtml;
-        }
-
-        if (res && res.status === "success") {
-          const editModalEl = document.getElementById("modalEditChecklist");
-          const editInst = bootstrap.Modal.getInstance(editModalEl);
-          if (editInst) editInst.hide();
-
-          Swal.fire({
-            icon: "success",
-            title: "Data Berhasil Dikoreksi!",
-            text: res.message || "Data laporan telah diperbarui di sistem.",
-            confirmButtonColor: "#1D4ED8"
-          });
-          loadHistory();
-          loadDashboard();
-        } else {
-          Swal.fire("Gagal", (res && res.message) || "Gagal mengoreksi data laporan.", "error");
-        }
-      }, function(err) {
-        hideLoading();
-        if (btn) {
-          btn.disabled = false;
-          btn.innerHTML = origHtml;
-        }
-        if (isNetworkError(err)) {
-          showNetworkErrorAlert();
-        } else {
-          Swal.fire("Error", err.message || err.toString(), "error");
-        }
-      });
+      doSubmit();
     }
 
     // ==========================================
