@@ -1013,7 +1013,7 @@
                       <span class="badge bg-light text-primary fw-normal" id="hintObjek">Ketik manual bebas di sini</span>
                     </div>
                     <div class="mb-2">
-                      <input type="text" id="inputObjekLokasi" class="form-control py-2" list="listAsetDatalist" placeholder="Ketik nama objek & lokasi (misal: AC Ruang Rapat Lt.2 Timur, Pagar Depan...)" required oninput="handleObjekInput(this)">
+                      <input type="text" id="inputObjekLokasi" class="form-control py-2" list="listAsetDatalist" placeholder="Ketik nama objek & lokasi (misal: AC Ruang Rapat Lt.2 Timur, Pagar Depan...)" required oninput="handleObjekInput(this); handleSiAcSearchInput(this.value, 'objek')" autocomplete="off">
                       <datalist id="listAsetDatalist">
                         <!-- Saran otomatis jika aset pernah diinput sebelumnya -->
                       </datalist>
@@ -1022,12 +1022,31 @@
                       <div class="col-12 col-md-6">
                         <div class="input-group input-group-sm">
                           <span class="input-group-text bg-light text-muted">Kode / No. Seri</span>
-                          <input type="text" id="inputKodeAset" class="form-control" placeholder="Contoh: AC-RPT-01 / B 1234 CD (opsional)">
+                          <input type="text" id="inputKodeAset" class="form-control" placeholder="Contoh: AC-RPT-01 / B 1234 CD (opsional)" oninput="handleSiAcSearchInput(this.value, 'kode')" onfocus="handleSiAcSearchInput(this.value, 'kode')" autocomplete="off">
                         </div>
                       </div>
                       <div class="col-12 col-md-6">
                         <small class="text-muted"><i class="bi bi-info-circle me-1"></i>Ketik bebas, data otomatis terekam ke sistem</small>
                       </div>
+                    </div>
+
+                    <!-- Dropdown Autocomplete SI-AC (Opsi B: Non-blocking, bebas diedit) -->
+                    <div id="siAcAutocompleteBox" class="d-none mt-2 border rounded-3 bg-white shadow-sm overflow-hidden" style="border-color: #93C5FD !important;">
+                      <div class="px-3 py-1.5 bg-primary bg-opacity-10 border-bottom d-flex justify-content-between align-items-center" style="font-size: 0.75rem;">
+                        <span class="fw-bold text-primary"><i class="bi bi-snow2 me-1"></i>Saran Unit AC dari Database SI-AC (Klik untuk isi otomatis)</span>
+                        <button type="button" class="btn-close" style="font-size: 0.65rem;" onclick="hideSiAcDropdown()" title="Tutup saran"></button>
+                      </div>
+                      <div id="siAcAutocompleteList" class="list-group list-group-flush" style="max-height: 230px; overflow-y: auto;"></div>
+                    </div>
+
+                    <!-- Info Read-Only Riwayat SI-AC -->
+                    <div id="siAcInfoBox" class="d-none mt-2 p-2.5 rounded-3 border bg-success bg-opacity-10" style="border-color: #86EFAC !important; font-size: 0.78rem;">
+                      <div class="d-flex justify-content-between align-items-center flex-wrap gap-1 mb-1">
+                        <span class="fw-bold text-success"><i class="bi bi-check-circle-fill me-1"></i>Terhubung ke Unit SI-AC (Kolom tetap bebas diedit)</span>
+                        <span id="siAcInfoGedung" class="badge bg-success text-white"></span>
+                      </div>
+                      <div id="siAcInfoSpek" class="text-dark fw-semibold"></div>
+                      <div id="siAcInfoServis" class="text-secondary mt-1 pt-1 border-top border-success border-opacity-25"></div>
                     </div>
                   </div>
 
@@ -3718,6 +3737,7 @@ function formatDurasiPenanganan(item) {
           if (!isPetugas) populatePetugasFilter();
           renderMasterAsetTable();
           renderDashboardStats(res.stats);
+          loadSiAcReferenceData();
         }
       }, function(err) {
         hideLoading();
@@ -3796,6 +3816,258 @@ function formatDurasiPenanganan(item) {
       });
     }
 
+    
+    // ==========================================
+    // INTEGRASI DATABASE SI-AC (TAHAP 1 - OPSI B)
+    // ==========================================
+    const SI_AC_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbyvNXUsImoyNwRK4IhW-o7UmIy3mBicWQOhJt_VbTrsUMWMDRamE2GbRKB0ujQbVa0l/exec";
+    const SI_AC_SPREADSHEET_ID = "11zsZ-dN24-iRmk_9JWaNx7JmpunILWGXBbyrIT4kxaM";
+    let siAcUnitsCache = [];
+    let siAcLogsCache = [];
+    let siAcLoaded = false;
+    let selectedSiAcSeri = "";
+
+    function loadSiAcReferenceData() {
+      // Muat cache lokal terlebih dahulu agar responsif
+      try {
+        const cached = localStorage.getItem("sarpras_siac_cache_v1");
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (Array.isArray(parsed.acData)) siAcUnitsCache = parsed.acData;
+          if (Array.isArray(parsed.logPemeliharaan)) siAcLogsCache = parsed.logPemeliharaan;
+          if (siAcUnitsCache.length > 0) siAcLoaded = true;
+        }
+      } catch (e) {}
+
+      // Refresh latar belakang dari API SI-AC
+      fetch(SI_AC_WEB_APP_URL + "?id=" + SI_AC_SPREADSHEET_ID)
+        .then(res => res.json())
+        .then(data => {
+          if (data && Array.isArray(data.acData)) {
+            siAcUnitsCache = data.acData;
+            siAcLogsCache = Array.isArray(data.logPemeliharaan) ? data.logPemeliharaan : [];
+            siAcLoaded = true;
+            try {
+              localStorage.setItem("sarpras_siac_cache_v1", JSON.stringify({
+                acData: siAcUnitsCache,
+                logPemeliharaan: siAcLogsCache,
+                updatedAt: Date.now()
+              }));
+            } catch (e) {}
+          }
+        })
+        .catch(err => {
+          console.warn("Gagal sinkronisasi latar belakang SI-AC:", err);
+        });
+    }
+
+    function getSelectedKategoriInput() {
+      const el = document.querySelector('input[name="kategori"]:checked');
+      return el ? el.value : "Sarana";
+    }
+
+    function hideSiAcDropdown() {
+      const box = document.getElementById("siAcAutocompleteBox");
+      if (box) box.classList.add("d-none");
+    }
+
+    function hideSiAcInfo() {
+      selectedSiAcSeri = "";
+      const info = document.getElementById("siAcInfoBox");
+      if (info) info.classList.add("d-none");
+      const g = document.getElementById("siAcInfoGedung");
+      const sp = document.getElementById("siAcInfoSpek");
+      const sv = document.getElementById("siAcInfoServis");
+      if (g) g.innerText = "";
+      if (sp) sp.innerText = "";
+      if (sv) sv.innerText = "";
+    }
+
+    function handleSiAcSearchInput(rawQuery, source) {
+      // Hanya aktif pada kategori Sarana
+      if (getSelectedKategoriInput() !== "Sarana") {
+        hideSiAcDropdown();
+        hideSiAcInfo();
+        return;
+      }
+
+      // Kosongkan kotak hijau jika input dihapus atau nomor seri diubah
+      const curObjek = (document.getElementById("inputObjekLokasi")?.value || "").trim();
+      const curKode = (document.getElementById("inputKodeAset")?.value || "").trim();
+      if ((!curObjek && !curKode) || (source === "kode" && curKode !== selectedSiAcSeri) || (source === "objek" && !curObjek)) {
+        hideSiAcInfo();
+      }
+
+      if (!siAcUnitsCache || siAcUnitsCache.length === 0) {
+        hideSiAcDropdown();
+        return;
+      }
+
+      const q = String(rawQuery || "").trim().toLowerCase();
+      if (q.length < 2) {
+        hideSiAcDropdown();
+        return;
+      }
+
+      // Tokenisasi pintar: abaikan kata umum 'ac', 'unit', dan perluas singkatan 'rt' -> 'rumah tangga'
+      const expanded = q.replace(/\brt\b/g, "rumah tangga");
+      const tokens = expanded.split(/\s+/).filter(t => t && t !== "ac" && t !== "unit");
+      if (tokens.length === 0) {
+        hideSiAcDropdown();
+        return;
+      }
+
+      const matches = [];
+      for (let i = 0; i < siAcUnitsCache.length; i++) {
+        const u = siAcUnitsCache[i];
+        const haystack = [
+          u["No. Seri Indoor"],
+          u["Kode Indoor"],
+          u["No. Seri Outdoor"],
+          u["Kode Outdoor"],
+          u["Barcode BMN (NUP)"],
+          u["Lokasi"],
+          u["Gedung"],
+          u["Merk"],
+          u["Jenis"]
+        ].map(v => String(v || "").toLowerCase()).join(" ");
+
+        const isMatch = tokens.every(tok => haystack.includes(tok));
+        if (isMatch) {
+          matches.push({ idx: i, unit: u });
+          if (matches.length >= 10) break;
+        }
+      }
+
+      if (matches.length === 0) {
+        hideSiAcDropdown();
+        return;
+      }
+
+      const listEl = document.getElementById("siAcAutocompleteList");
+      const boxEl = document.getElementById("siAcAutocompleteBox");
+      if (!listEl || !boxEl) return;
+
+      listEl.innerHTML = matches.map(m => {
+        const u = m.unit;
+        const seriUtama = String(u["No. Seri Indoor"] || u["Kode Indoor"] || u["No. Seri Outdoor"] || u["Barcode BMN (NUP)"] || "-").trim();
+        const lokasi = String(u["Lokasi"] || "-").trim();
+        const gedung = String(u["Gedung"] || "").trim();
+        const merkJenis = [u["Jenis"], u["Merk"], u["PK"] ? (u["PK"] + " PK") : ""].filter(Boolean).join(" ");
+        return `
+          <button type="button" class="list-group-item list-group-item-action py-2 px-3 d-flex justify-content-between align-items-start gap-2" onclick="selectSiAcUnit(${m.idx})">
+            <div class="text-start">
+              <div class="fw-bold text-dark" style="font-size: 0.82rem;">
+                ${escapeHtml(lokasi)} ${gedung ? '<span class="fw-normal text-secondary">(' + escapeHtml(gedung) + ')</span>' : ''}
+              </div>
+              <div class="text-muted" style="font-size: 0.74rem;">
+                AC ${escapeHtml(merkJenis || '-')} ${u["Kode Indoor"] ? '• Kode: ' + escapeHtml(u["Kode Indoor"]) : ''}
+              </div>
+            </div>
+            <span class="badge bg-primary bg-opacity-10 text-primary font-monospace flex-shrink-0" style="font-size: 0.75rem;">
+              ${escapeHtml(seriUtama)}
+            </span>
+          </button>
+        `;
+      }).join("");
+
+      boxEl.classList.remove("d-none");
+    }
+
+        function formatSiAcDateWib(rawVal) {
+      if (!rawVal) return "";
+      const s = String(rawVal).trim();
+      const d = new Date(s);
+      if (!isNaN(d.getTime())) {
+        try {
+          return d.toLocaleDateString("id-ID", {
+            timeZone: "Asia/Jakarta",
+            day: "2-digit",
+            month: "short",
+            year: "numeric"
+          });
+        } catch (e) {
+          const wib = new Date(d.getTime() + 7 * 60 * 60 * 1000);
+          return wib.toISOString().split("T")[0];
+        }
+      }
+      return s.split("T")[0];
+    }
+
+    function selectSiAcUnit(unitIndex) {
+      const u = siAcUnitsCache[unitIndex];
+      if (!u) return;
+
+      const seriUtama = String(u["No. Seri Indoor"] || u["Kode Indoor"] || u["No. Seri Outdoor"] || u["Barcode BMN (NUP)"] || "").trim();
+      const lokasi = String(u["Lokasi"] || "").trim();
+      const gedung = String(u["Gedung"] || "").trim();
+      const jenisMerk = [u["Jenis"], u["Merk"]].filter(Boolean).join(" ").trim();
+
+      const namaObjekStandar = ("AC " + (jenisMerk ? jenisMerk + " " : "") + "- " + lokasi + (gedung ? " (" + gedung + ")" : "")).replace(/\s+/g, " ").trim();
+
+      // Opsi B: Isi otomatis namun kolom tetap bebas diedit petugas
+      const inpObjek = document.getElementById("inputObjekLokasi");
+      const inpKode = document.getElementById("inputKodeAset");
+      if (inpObjek) inpObjek.value = namaObjekStandar;
+      if (inpKode && seriUtama) inpKode.value = seriUtama;
+      selectedSiAcSeri = seriUtama;
+
+      hideSiAcDropdown();
+
+      // Tampilkan info riwayat servis terakhir dari SI-AC (Read-Only)
+      const infoBox = document.getElementById("siAcInfoBox");
+      if (infoBox) {
+        document.getElementById("siAcInfoGedung").innerText = gedung || "Unit AC";
+        document.getElementById("siAcInfoSpek").innerText =
+          "Unit: AC " + (jenisMerk || "-") + (u["PK"] ? (" (" + u["PK"] + " PK)") : "") +
+          (u["Kode Indoor"] ? (" | Kode Indoor: " + u["Kode Indoor"]) : "") +
+          (seriUtama ? (" | Seri: " + seriUtama) : "");
+
+        // Cari log pemeliharaan TERBARU berdasarkan no_seri_indoor (urutkan terbaru dulu)
+        let lastLog = null;
+        if (seriUtama && Array.isArray(siAcLogsCache)) {
+          const seriLow = seriUtama.toLowerCase();
+          const unitLogs = siAcLogsCache.filter(l => String(l.no_seri_indoor || "").trim().toLowerCase() === seriLow);
+          if (unitLogs.length > 0) {
+            unitLogs.sort((a, b) => {
+              const tA = new Date(a.tanggal_selesai || a.tanggal_servis_cek || a.tanggal_laporan || 0).getTime() || 0;
+              const tB = new Date(b.tanggal_selesai || b.tanggal_servis_cek || b.tanggal_laporan || 0).getTime() || 0;
+              return tB - tA;
+            });
+            lastLog = unitLogs[0];
+          }
+        }
+
+        const servisEl = document.getElementById("siAcInfoServis");
+        if (lastLog) {
+          const tglSelesaiFmt = formatSiAcDateWib(lastLog.tanggal_selesai);
+          const tglCekFmt = formatSiAcDateWib(lastLog.tanggal_servis_cek);
+          const tglLaporFmt = formatSiAcDateWib(lastLog.tanggal_laporan);
+          const tglLabel = tglSelesaiFmt
+            ? ("Selesai " + tglSelesaiFmt)
+            : (tglCekFmt ? ("Cek " + tglCekFmt) : ("Lapor " + (tglLaporFmt || "-")));
+          const ket = [lastLog.tindakan_perbaikan, lastLog.status_akhir, lastLog.keterangan].filter(Boolean).join(" — ");
+          servisEl.innerHTML = '<strong>Riwayat SI-AC (' + escapeHtml(tglLabel) + '):</strong> ' + escapeHtml(ket || '-');
+        } else {
+          servisEl.innerText = "Riwayat SI-AC: Belum ada catatan perbaikan sebelumnya di SI-AC.";
+        }
+
+        infoBox.classList.remove("d-none");
+      }
+    }
+
+    // Tutup dropdown saran SI-AC jika klik di luar area form input
+    document.addEventListener("click", function(ev) {
+      const box = document.getElementById("siAcAutocompleteBox");
+      const inpObj = document.getElementById("inputObjekLokasi");
+      const inpKod = document.getElementById("inputKodeAset");
+      if (box && !box.classList.contains("d-none")) {
+        if (!box.contains(ev.target) && ev.target !== inpObj && ev.target !== inpKod) {
+          hideSiAcDropdown();
+        }
+      }
+    });
+
     function handleObjekInput(elem) {
       const val = elem.value.trim().toLowerCase();
       if (!val) return;
@@ -3866,6 +4138,7 @@ function formatDurasiPenanganan(item) {
     }
 
     function changeKategoriMode(kat) {
+      if (kat !== "Sarana") { hideSiAcDropdown(); hideSiAcInfo(); }
       populateAsetDropdown();
       const hint = document.getElementById("hintObjek");
       if (kat === "Pemantauan Proyek") {
@@ -4713,6 +4986,8 @@ function formatDurasiPenanganan(item) {
           "inputObjekLokasi", "inputKodeAset", "inputTemuan", "inputTindakan",
           "inputCatatan", "inputCatatanPimpinan", "inputPetugasManual"
         ];
+        hideSiAcDropdown();
+        hideSiAcInfo();
         fieldsToClear.forEach(id => {
           const el = document.getElementById(id);
           if (el) el.value = "";
