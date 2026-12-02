@@ -1630,7 +1630,7 @@
       <form class="modal-content shadow" onsubmit="handleSaveEditChecklist(event)">
         <div class="modal-header bg-warning bg-opacity-10 border-bottom">
           <div class="d-flex align-items-center gap-2">
-            <span class="badge bg-warning text-dark"><i class="bi bi-shield-lock-fill me-1"></i>Khusus Admin</span>
+            <span class="badge bg-warning text-dark" id="modalEditRoleBadge"><i class="bi bi-shield-lock-fill me-1"></i>Khusus Admin</span>
             <h5 class="modal-title fw-bold text-dark mb-0" id="modalEditTitle">Edit / Koreksi Data Laporan</h5>
           </div>
           <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
@@ -1640,7 +1640,7 @@
 
           <div class="alert alert-info py-2 px-3 small d-flex align-items-center mb-3">
             <i class="bi bi-info-circle-fill me-2 fs-5 flex-shrink-0"></i>
-            <div>Fitur koreksi data ini hanya dapat diakses oleh Administrator/Pengawas untuk memperbaiki kesalahan ketik, tanggal, objek lokasi, foto, atau penugasan petugas di lapangan.</div>
+            <div id="modalEditRoleDesc">Fitur koreksi data ini dapat digunakan untuk memperbaiki kesalahan ketik, temuan awal, tanggal, objek lokasi, rincian tindakan, serta mengganti atau menambah foto.</div>
           </div>
 
           <div class="row g-3 mb-3">
@@ -5551,19 +5551,62 @@ function formatDurasiPenanganan(item) {
       }
     }
 
-function openEditChecklistModal(id) {
-      const isAdmin = currentUser && currentUser.role && 
+    function canUserEditItem(item) {
+      const isAdmin = currentUser && currentUser.role &&
         (currentUser.role.toLowerCase().indexOf("admin") !== -1 || currentUser.role.toLowerCase().indexOf("pengawas") !== -1);
-      if (!isAdmin) {
-        Swal.fire("Akses Ditolak", "Fitur edit data hanya dapat diakses oleh Administrator atau Pengawas.", "warning");
-        return;
-      }
+      if (isAdmin) return { allowed: true, isAdmin: true, reason: "", graceInfo: null };
+      if (!item) return { allowed: false, isAdmin: false, reason: "Data laporan tidak ditemukan.", graceInfo: null };
 
+      const stLow = String(item.status || "").toLowerCase();
+      const isClosed = stLow.indexOf("selesai") !== -1 || stLow.indexOf("tunda") !== -1 || stLow.indexOf("tidak dikerjakan") !== -1;
+      const graceInfo = typeof calculateGracePeriodInfo === "function"
+        ? calculateGracePeriodInfo(item)
+        : { isLocked: false, remainingDays: 3 };
+
+      if (isClosed && graceInfo.isLocked) {
+        return {
+          allowed: false,
+          isAdmin: false,
+          reason: "Masa toleransi edit (3 hari setelah selesai) telah berakhir. Dokumen terkunci permanen demi integritas audit.",
+          graceInfo: graceInfo
+        };
+      }
+      return { allowed: true, isAdmin: false, reason: "", graceInfo: graceInfo };
+    }
+
+    function openEditChecklistModal(id) {
       const item = (Array.isArray(currentHistoryData) ? currentHistoryData.find(x => x.id === id) : null) || globalItemsCache[id];
       if (item && item.id) globalItemsCache[item.id] = item;
       if (!item) {
         Swal.fire("Peringatan", "Data laporan tidak ditemukan.", "warning");
         return;
+      }
+
+      const editPerm = canUserEditItem(item);
+      if (!editPerm.allowed) {
+        Swal.fire("Dokumen Terkunci", editPerm.reason || "Anda tidak memiliki akses untuk mengedit laporan ini.", "warning");
+        return;
+      }
+      const isAdmin = editPerm.isAdmin;
+
+      // Sesuaikan badge dan hak field antara Admin dan Tim Lapangan
+      const roleBadge = document.getElementById("modalEditRoleBadge");
+      const roleDesc = document.getElementById("modalEditRoleDesc");
+      if (roleBadge) {
+        if (isAdmin) {
+          roleBadge.className = "badge bg-warning text-dark";
+          roleBadge.innerHTML = '<i class="bi bi-shield-lock-fill me-1"></i>Khusus Admin';
+        } else {
+          roleBadge.className = "badge bg-primary text-white";
+          roleBadge.innerHTML = '<i class="bi bi-person-check-fill me-1"></i>Tim Lapangan (Toleransi 3 Hari)';
+        }
+      }
+      if (roleDesc) {
+        if (isAdmin) {
+          roleDesc.innerText = "Mode Koreksi Admin: Anda memiliki akses penuh memperbaiki seluruh data, status, penugasan petugas, temuan awal, tindakan, dan foto kapan saja.";
+        } else {
+          roleDesc.innerText = "Mode Edit Tim Lapangan: Anda dapat mengedit temuan awal, objek & lokasi, kode aset, rincian tindakan, dan foto pada semua status (batas toleransi 3 hari setelah selesai).";
+        }
       }
 
       // Tutup modal detail jika sedang terbuka
@@ -5620,7 +5663,10 @@ function openEditChecklistModal(id) {
       }
 
       // Kunci & pilih status live yang akurat
+      const selPetEl = document.getElementById("editChecklistPetugas");
+      if (selPetEl) selPetEl.disabled = !isAdmin;
       const statusSelect = document.getElementById("editChecklistStatus");
+      if (statusSelect) statusSelect.disabled = !isAdmin;
       const rawStatus = String(item.status || "").trim();
       statusSelect.dataset.originalStatus = rawStatus;
       let matchedStatus = false;
@@ -6045,10 +6091,23 @@ function openEditChecklistModal(id) {
               <button class="btn btn-sm btn-outline-primary" onclick="showDetailModal('${item.id}', ${idx})" title="Lihat Detail & Perbarui">
                 <i class="bi bi-eye"></i> Detail
               </button>
+              ${(() => {
+                const editPerm = canUserEditItem(item);
+                if (editPerm.allowed) {
+                  const titleTxt = editPerm.isAdmin ? "Edit / Koreksi Data Laporan (Admin)" : "Edit Data & Temuan Awal (Toleransi 3 Hari)";
+                  return `
+                    <button class="btn btn-sm btn-outline-warning ms-1" onclick="openEditChecklistModal('${item.id}')" title="${titleTxt}">
+                      <i class="bi bi-pencil-square"></i>
+                    </button>
+                  `;
+                }
+                return `
+                  <button class="btn btn-sm btn-outline-secondary ms-1" disabled title="Terkunci (Melewati batas toleransi 3 hari setelah selesai)">
+                    <i class="bi bi-lock-fill"></i>
+                  </button>
+                `;
+              })()}
               ${isAdmin ? `
-                <button class="btn btn-sm btn-outline-warning ms-1" onclick="openEditChecklistModal('${item.id}')" title="Edit / Koreksi Data Laporan (Khusus Admin)">
-                  <i class="bi bi-pencil-square"></i>
-                </button>
                 <button class="btn btn-sm btn-outline-danger ms-1" onclick="confirmDeleteChecklist('${item.id}', '${escapeHtml(item.objekLokasi)}')" title="Hapus Permanen (Khusus Admin)">
                   <i class="bi bi-trash3-fill"></i>
                 </button>
@@ -6840,21 +6899,48 @@ function openEditChecklistModal(id) {
           </button>
         </div>
 
-        ${isAdmin ? `
-          <div class="mt-4 pt-3 border-top d-flex flex-wrap justify-content-between align-items-center gap-2">
-            <div class="text-danger small fw-semibold">
-              <i class="bi bi-shield-lock-fill me-1"></i> Area Kendali Admin:
+        ${(() => {
+          if (isAdmin) {
+            return `
+              <div class="mt-4 pt-3 border-top d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <div class="text-danger small fw-semibold">
+                  <i class="bi bi-shield-lock-fill me-1"></i> Area Kendali Admin:
+                </div>
+                <div class="d-flex gap-2">
+                  <button type="button" class="btn btn-warning btn-sm px-3 fw-semibold text-dark shadow-sm" onclick="openEditChecklistModal('${item.id}')">
+                    <i class="bi bi-pencil-square me-1"></i> Edit / Koreksi Laporan
+                  </button>
+                  <button type="button" class="btn btn-outline-danger btn-sm px-3" onclick="confirmDeleteChecklist('${item.id}', '${escapeHtml(item.objekLokasi)}')">
+                    <i class="bi bi-trash3-fill me-1"></i> Hapus Permanen
+                  </button>
+                </div>
+              </div>
+            `;
+          }
+          const editPerm = canUserEditItem(item);
+          if (editPerm.allowed) {
+            const stLowDetail = String(item.status || "").toLowerCase();
+            const isClosedDetail = stLowDetail.indexOf("selesai") !== -1 || stLowDetail.indexOf("tunda") !== -1 || stLowDetail.indexOf("tidak dikerjakan") !== -1;
+            const badgeTol = isClosedDetail && editPerm.graceInfo
+              ? `<span class="badge bg-warning text-dark ms-1">Toleransi: ${editPerm.graceInfo.remainingDays} Hari Tersisa</span>`
+              : `<span class="badge bg-primary bg-opacity-10 text-primary ms-1">Laporan Aktif</span>`;
+            return `
+              <div class="mt-4 pt-3 border-top d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <div class="text-primary small fw-semibold">
+                  <i class="bi bi-pencil-square me-1"></i> Edit Data &amp; Temuan Awal: ${badgeTol}
+                </div>
+                <button type="button" class="btn btn-warning btn-sm px-3 fw-semibold text-dark shadow-sm" onclick="openEditChecklistModal('${item.id}')">
+                  <i class="bi bi-pencil-square me-1"></i> Edit Data / Temuan
+                </button>
+              </div>
+            `;
+          }
+          return `
+            <div class="mt-4 pt-3 border-top d-flex flex-wrap justify-content-between align-items-center gap-2 text-muted small">
+              <span><i class="bi bi-lock-fill me-1"></i> Mode Edit Terkunci (Batas toleransi 3 hari setelah selesai telah berakhir).</span>
             </div>
-            <div class="d-flex gap-2">
-              <button type="button" class="btn btn-warning btn-sm px-3 fw-semibold text-dark shadow-sm" onclick="openEditChecklistModal('${item.id}')">
-                <i class="bi bi-pencil-square me-1"></i> Edit / Koreksi Laporan
-              </button>
-              <button type="button" class="btn btn-outline-danger btn-sm px-3" onclick="confirmDeleteChecklist('${item.id}', '${escapeHtml(item.objekLokasi)}')">
-                <i class="bi bi-trash3-fill me-1"></i> Hapus Permanen
-              </button>
-            </div>
-          </div>
-        ` : ''}
+          `;
+        })()}
       `;
 
       const modal = new bootstrap.Modal(document.getElementById("modalDetail"));
