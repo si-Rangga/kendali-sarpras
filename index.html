@@ -819,29 +819,41 @@
             </div>
           </div>
 
-          <!-- BARIS KINERJA & TIKET DITUNDA -->
+          <!-- BARIS KINERJA, TIKET DITUNDA, & KONDISI BAIK -->
           <div class="row g-3 mb-4">
-            <div class="col-12 col-md-6">
+            <div class="col-12 col-md-4">
               <div class="card card-custom p-3 border-start border-4 border-info h-100 d-flex flex-row justify-content-between align-items-center">
                 <div>
-                  <div class="small fw-bold text-secondary text-uppercase" style="letter-spacing: 0.5px;">Temuan Pending & On Progress</div>
+                  <div class="small fw-bold text-secondary text-uppercase" style="letter-spacing: 0.5px;">Temuan Pending &amp; Progress</div>
                   <div class="fs-3 fw-bold text-primary mt-1" id="dashPendingCount">0</div>
-                  <small class="text-muted"><i class="bi bi-hourglass-bottom text-warning me-1"></i>Pekerjaan aktif dipantau durasinya dari temuan awal</small>
+                  <small class="text-muted"><i class="bi bi-hourglass-bottom text-warning me-1"></i>Pekerjaan aktif dipantau</small>
                 </div>
                 <div class="p-3 bg-info bg-opacity-10 text-info rounded-circle fs-3">
                   <i class="bi bi-speedometer2"></i>
                 </div>
               </div>
             </div>
-            <div class="col-12 col-md-6">
+            <div class="col-12 col-md-4">
               <div class="card card-custom p-3 border-start border-4 border-secondary h-100 d-flex flex-row justify-content-between align-items-center">
                 <div>
-                  <div class="small fw-bold text-secondary text-uppercase" style="letter-spacing: 0.5px;">Ditunda / Arahan Pimpinan</div>
+                  <div class="small fw-bold text-secondary text-uppercase" style="letter-spacing: 0.5px;">Ditunda / Arahan</div>
                   <div class="fs-3 fw-bold text-secondary mt-1" id="dashDitunda">0</div>
-                  <small class="text-muted"><i class="bi bi-pause-circle text-secondary me-1"></i>Kendala anggaran / wewenang (Timer SLA berhenti)</small>
+                  <small class="text-muted"><i class="bi bi-pause-circle text-secondary me-1"></i>Timer SLA berhenti</small>
                 </div>
                 <div class="p-3 bg-secondary bg-opacity-10 text-secondary rounded-circle fs-3">
                   <i class="bi bi-clipboard2-pause"></i>
+                </div>
+              </div>
+            </div>
+            <div class="col-12 col-md-4">
+              <div class="card card-custom p-3 h-100 d-flex flex-row justify-content-between align-items-center" style="border-left: 4px solid #0D9488 !important; background-color: #F0FDFA;">
+                <div>
+                  <div class="small fw-bold text-uppercase" style="color: #0F766E; letter-spacing: 0.5px;">Kondisi Baik / Nihil</div>
+                  <div class="fs-3 fw-bold mt-1" style="color: #0D9488;" id="dashKondisiBaik">0</div>
+                  <small class="text-muted"><i class="bi bi-shield-check me-1" style="color:#0D9488;"></i>Cek rutin aman &amp; bersih</small>
+                </div>
+                <div class="p-3 rounded-circle fs-3" style="background-color: rgba(13,148,136,0.12); color: #0D9488;">
+                  <i class="bi bi-shield-fill-check"></i>
                 </div>
               </div>
             </div>
@@ -1123,6 +1135,13 @@
                           <span class="status-title">Ditunda Pimpinan</span>
                         </label>
                       </div>
+                      <div>
+                        <input type="radio" class="btn-check" name="statusRadio" id="statKondisiBaik" value="Kondisi Baik / Nihil" onchange="toggleInputAlasanTunda(this.value)">
+                        <label class="status-tile w-100" for="statKondisiBaik" style="border-color: #99F6E4; background-color: #F0FDFA;">
+                          <i class="bi bi-shield-check text-info" style="color: #0D9488 !important;"></i>
+                          <span class="status-title" style="color: #0F766E;">Kondisi Baik / Nihil</span>
+                        </label>
+                      </div>
                     </div>
 
                     <!-- KONTANER ALASAN & KETERANGAN BEBAS (KHUSUS DITUNDA / TIDAK DIKERJAKAN) -->
@@ -1175,11 +1194,14 @@
                       <div class="col-12" id="colInputFotoSebelum">
                         <div class="p-3 border rounded-3 bg-white shadow-sm h-100">
                           <div class="d-flex justify-content-between align-items-center mb-2">
-                            <span class="fw-bold small text-dark"><i class="bi bi-camera me-1 text-primary"></i> Foto Sebelum (Kondisi Awal / Rusak)</span>
+                            <span class="fw-bold small text-dark" id="labelInputFotoSebelum"><i class="bi bi-camera me-1 text-primary"></i> Foto Sebelum (Kondisi Awal / Rusak)</span>
                             <span class="badge bg-primary bg-opacity-10 text-primary fw-bold" id="badgeCountSebelum">0 / 3 Foto</span>
                           </div>
                           
                           <!-- Container Galeri Thumbnail Foto Sebelum -->
+                          <div id="hintInputFotoKondisi" class="d-none alert alert-success py-1.5 px-2.5 mb-2 small" style="font-size: 0.74rem; background-color: #F0FDFA; border-color: #99F6E4; color: #0F766E;">
+                            <i class="bi bi-info-circle-fill me-1"></i>Disarankan lampirkan 1–3 foto kondisi terkini sebagai bukti pengecekan lokasi (opsional).
+                          </div>
                           <div id="containerFotoSebelumList">
                             <!-- Rendered dynamically -->
                           </div>
@@ -1279,6 +1301,9 @@
                   <button type="button" class="btn btn-sm btn-outline-success rounded-pill px-3 py-1 fw-bold text-nowrap qf-status" id="qfStat-selesai" onclick="setQuickStatusFilter('selesai')">
                     🟢 Selesai
                   </button>
+                  <button type="button" class="btn btn-sm btn-outline-info rounded-pill px-3 py-1 fw-bold text-nowrap qf-status" id="qfStat-baik" onclick="setQuickStatusFilter('kondisi baik')">
+                    🩵 Kondisi Baik / Nihil
+                  </button>
                   <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3 py-1 fw-bold text-nowrap qf-status" id="qfStat-ditunda" onclick="setQuickStatusFilter('ditunda')">
                     ⚪ Ditunda
                   </button>
@@ -1307,6 +1332,7 @@
                     <option value="on progress">🟡 On Progress</option>
                     <option value="selesai">🟢 Selesai</option>
                     <option value="ditunda">⚪ Ditunda / Tidak Dikerjakan</option>
+                    <option value="kondisi baik">🩵 Kondisi Baik / Nihil</option>
                   </select>
                 </div>
                 <div class="col-12 col-md-2 admin-only-tab d-none" id="filterPetugasContainer">
@@ -1683,6 +1709,7 @@
                 <option value="On Progress">🟡 On Progress (Sedang Dikerjakan)</option>
                 <option value="Selesai">🟢 Selesai (Tuntas Beres)</option>
                 <option value="Ditunda / Tidak Dikerjakan">⚪ Ditunda / Tidak Dikerjakan</option>
+                <option value="Kondisi Baik / Nihil">🩵 Kondisi Baik / Nihil</option>
               </select>
             </div>
           </div>
@@ -3614,6 +3641,7 @@ function formatDurasiPenanganan(item) {
         if (btn.id === "qfStat-tindak") { btn.className = "btn btn-sm btn-outline-danger rounded-pill px-3 py-1 fw-bold text-nowrap qf-status"; }
         if (btn.id === "qfStat-progress") { btn.className = "btn btn-sm btn-outline-warning rounded-pill px-3 py-1 fw-bold text-nowrap qf-status text-dark"; }
         if (btn.id === "qfStat-selesai") { btn.className = "btn btn-sm btn-outline-success rounded-pill px-3 py-1 fw-bold text-nowrap qf-status"; }
+        if (btn.id === "qfStat-baik") { btn.className = "btn btn-sm btn-outline-info rounded-pill px-3 py-1 fw-bold text-nowrap qf-status"; }
         if (btn.id === "qfStat-ditunda") { btn.className = "btn btn-sm btn-outline-secondary rounded-pill px-3 py-1 fw-bold text-nowrap qf-status"; }
       });
       if (val === "semua") {
@@ -3888,6 +3916,7 @@ function formatDurasiPenanganan(item) {
       if (getSelectedKategoriInput() !== "Sarana") {
         hideSiAcDropdown();
         hideSiAcInfo();
+        if (typeof toggleInputAlasanTunda === 'function') toggleInputAlasanTunda('Perlu Tindak Lanjut');
         return;
       }
 
@@ -4420,9 +4449,31 @@ function formatDurasiPenanganan(item) {
         }
       }
 
-      // Kontrol dinamis foto sesudah di Form Input Laporan Baru
+      // Kontrol dinamis foto & label untuk Kondisi Baik / Nihil maupun Selesai
       const colSblm = document.getElementById("colInputFotoSebelum");
       const colSsdh = document.getElementById("colInputFotoSesudah");
+      const lblSblm = document.getElementById("labelInputFotoSebelum");
+      const hintKondisi = document.getElementById("hintInputFotoKondisi");
+      const isBaik = val && (val.toLowerCase().indexOf("kondisi baik") !== -1 || val.toLowerCase().indexOf("nihil") !== -1);
+
+      if (lblSblm) {
+        if (isBaik) {
+          lblSblm.innerHTML = '<i class="bi bi-camera me-1" style="color:#0D9488;"></i> Foto Kondisi Terkini / Kebersihan (Maks. 3 Foto)';
+        } else {
+          lblSblm.innerHTML = '<i class="bi bi-camera me-1 text-primary"></i> Foto Sebelum (Kondisi Awal / Rusak)';
+        }
+      }
+      if (hintKondisi) {
+        if (isBaik) hintKondisi.classList.remove("d-none");
+        else hintKondisi.classList.add("d-none");
+      }
+      if (isBaik) {
+        const inpTem = document.getElementById("inputTemuan");
+        const inpTin = document.getElementById("inputTindakan");
+        if (inpTem && !inpTem.value.trim()) inpTem.value = "Kondisi baik & bersih (Nihil temuan)";
+        if (inpTin && !inpTin.value.trim()) inpTin.value = "Pemantauan / pengecekan rutin lokasi";
+      }
+
       if (colSsdh && colSblm) {
         if (val === "Selesai") {
           colSsdh.classList.remove("d-none");
@@ -5085,6 +5136,9 @@ function formatDurasiPenanganan(item) {
       if (document.getElementById("dashDitunda")) {
         document.getElementById("dashDitunda").innerText = stats.ditunda || stats.ditundaCount || 0;
       }
+      if (document.getElementById("dashKondisiBaik")) {
+        document.getElementById("dashKondisiBaik").innerText = stats.kondisiBaik || 0;
+      }
       if (document.getElementById("dashPendingCount")) {
         const pTotal = (stats.tindakLanjut || stats.perluTindakLanjut || 0) + (stats.progress || stats.onProgress || 0);
         document.getElementById("dashPendingCount").innerText = pTotal + " Pekerjaan";
@@ -5251,6 +5305,29 @@ function formatDurasiPenanganan(item) {
       filterHistoryLocal();
     }
 
+        function normalizeBasePetugasName(name) {
+      return String(name || "")
+        .toLowerCase()
+        .split(",")[0]
+        .replace(/^(h\.|hj\.|dr\.|drs\.|ir\.|prof\.)\s+/gi, "")
+        .replace(/\s+/g, " ")
+        .trim();
+    }
+
+    function isSamePetugasIdentity(rowPetugas, userNama) {
+      const r = String(rowPetugas || "").toLowerCase().trim();
+      const u = String(userNama || "").toLowerCase().trim();
+      if (!u) return true;
+      if (!r) return false;
+      if (r === u || r.indexOf(u) !== -1) return true;
+      const rBase = normalizeBasePetugasName(r);
+      const uBase = normalizeBasePetugasName(u);
+      if (!uBase) return false;
+      if (rBase === uBase) return true;
+      if (r.indexOf(uBase) !== -1 || (rBase.length >= 3 && uBase.indexOf(rBase) !== -1)) return true;
+      return false;
+    }
+
     function filterHistoryLocal() {
       const kw = (document.getElementById("filterKeyword") ? document.getElementById("filterKeyword").value : "").toLowerCase().trim();
       const kat = (document.getElementById("filterKategori") ? document.getElementById("filterKategori").value : "semua").toLowerCase();
@@ -5285,12 +5362,9 @@ function formatDurasiPenanganan(item) {
       const filtered = (Array.isArray(currentHistoryData) ? currentHistoryData : []).filter(item => {
         // 1. ISOLASI PETUGAS LAPANGAN:
         if (!isAdmin && currentUser && currentUser.nama) {
-          const itemPet = (item.petugas || "").toLowerCase().trim();
-          const userPet = currentUser.nama.toLowerCase().trim();
-          if (itemPet !== userPet && itemPet.indexOf(userPet) === -1) return false;
+          if (!isSamePetugasIdentity(item.petugas, currentUser.nama)) return false;
         } else if (petugas !== "semua") {
-          const pLow = (item.petugas || "").toLowerCase().trim();
-          if (pLow.indexOf(petugas) === -1) return false;
+          if (!isSamePetugasIdentity(item.petugas, petugas)) return false;
         }
 
         // 2. FILTER KATEGORI:
@@ -5558,7 +5632,7 @@ function formatDurasiPenanganan(item) {
       if (!item) return { allowed: false, isAdmin: false, reason: "Data laporan tidak ditemukan.", graceInfo: null };
 
       const stLow = String(item.status || "").toLowerCase();
-      const isClosed = stLow.indexOf("selesai") !== -1 || stLow.indexOf("tunda") !== -1 || stLow.indexOf("tidak dikerjakan") !== -1;
+      const isClosed = stLow.indexOf("selesai") !== -1 || stLow.indexOf("tunda") !== -1 || stLow.indexOf("tidak dikerjakan") !== -1 || stLow.indexOf("kondisi baik") !== -1 || stLow.indexOf("nihil") !== -1;
       const graceInfo = typeof calculateGracePeriodInfo === "function"
         ? calculateGracePeriodInfo(item)
         : { isLocked: false, remainingDays: 3 };
@@ -5683,6 +5757,8 @@ function formatDurasiPenanganan(item) {
           statusSelect.value = "On Progress";
         } else if (stLow.indexOf("selesai") !== -1) {
           statusSelect.value = "Selesai";
+        } else if (stLow.indexOf("kondisi baik") !== -1 || stLow.indexOf("nihil") !== -1) {
+          statusSelect.value = "Kondisi Baik / Nihil";
         } else if (stLow.indexOf("tunda") !== -1 || stLow.indexOf("tidak dikerjakan") !== -1) {
           statusSelect.value = "Ditunda / Tidak Dikerjakan";
         } else {
@@ -5966,7 +6042,9 @@ function formatDurasiPenanganan(item) {
       data.forEach((item, idx) => {
         let badgeClass = "badge-selesai";
         const st = (item.status || "").toLowerCase();
-        if (st.indexOf("progress") !== -1) badgeClass = "badge-progress";
+        const isKondisiBaik = st.indexOf("kondisi baik") !== -1 || st.indexOf("nihil") !== -1;
+        if (isKondisiBaik) badgeClass = "badge bg-info bg-opacity-10 text-info border border-info";
+        else if (st.indexOf("progress") !== -1) badgeClass = "badge-progress";
         else if (st.indexOf("tindak") !== -1) badgeClass = "badge-tindak";
         else if (st.indexOf("tunda") !== -1 || st.indexOf("tidak dikerjakan") !== -1) badgeClass = "badge bg-secondary text-white border";
 
@@ -5988,7 +6066,9 @@ function formatDurasiPenanganan(item) {
         } catch (e) {}
 
         let kpiBadge = "";
-        if (st.indexOf("selesai") !== -1) {
+        if (isKondisiBaik) {
+          kpiBadge = `<div class="mt-1"><span class="badge border" style="font-size:0.65rem; background-color:#F0FDFA; color:#0F766E; border-color:#99F6E4 !important;"><i class="bi bi-shield-check me-1"></i>Cek Rutin Aman</span></div>`;
+        } else if (st.indexOf("selesai") !== -1) {
           const sla = calculateFullSlaDurations(item);
           const isTanpa = !sla || !sla.tMulai;
 
@@ -6054,7 +6134,7 @@ function formatDurasiPenanganan(item) {
         const docBadge = `
           <div class="d-flex flex-column gap-1">
             <div class="d-flex gap-1 align-items-center">
-              <span class="badge bg-primary bg-opacity-10 text-primary border" style="font-size:0.65rem;">Sblm (${sblmList.length})</span>
+              <span class="badge ${isKondisiBaik ? 'bg-info bg-opacity-10 text-info border-info' : 'bg-primary bg-opacity-10 text-primary'} border" style="font-size:0.65rem;">${isKondisiBaik ? 'Kondisi' : 'Sblm'} (${sblmList.length})</span>
               <div class="d-flex gap-1 flex-wrap">${sblmThumbsHtml || '<span class="text-muted small">-</span>'}</div>
             </div>
             ${progList.length > 0 ? `
@@ -6920,7 +7000,7 @@ function formatDurasiPenanganan(item) {
           const editPerm = canUserEditItem(item);
           if (editPerm.allowed) {
             const stLowDetail = String(item.status || "").toLowerCase();
-            const isClosedDetail = stLowDetail.indexOf("selesai") !== -1 || stLowDetail.indexOf("tunda") !== -1 || stLowDetail.indexOf("tidak dikerjakan") !== -1;
+            const isClosedDetail = stLowDetail.indexOf("selesai") !== -1 || stLowDetail.indexOf("tunda") !== -1 || stLowDetail.indexOf("tidak dikerjakan") !== -1 || stLowDetail.indexOf("kondisi baik") !== -1 || stLowDetail.indexOf("nihil") !== -1;
             const badgeTol = isClosedDetail && editPerm.graceInfo
               ? `<span class="badge bg-warning text-dark ms-1">Toleransi: ${editPerm.graceInfo.remainingDays} Hari Tersisa</span>`
               : `<span class="badge bg-primary bg-opacity-10 text-primary ms-1">Laporan Aktif</span>`;
