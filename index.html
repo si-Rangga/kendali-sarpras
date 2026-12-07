@@ -1382,11 +1382,30 @@
               </div>
             </div>
 
+            <!-- BAR AKSI HAPUS MASSAL KHUSUS ADMIN -->
+            <div id="bulkDeleteActionBar" class="d-none mb-2 p-2 px-3 rounded-3 border d-flex flex-wrap justify-content-between align-items-center gap-2" style="background-color: #FEF2F2; border-color: #FCA5A5 !important;">
+              <div class="small fw-bold text-danger d-flex align-items-center">
+                <i class="bi bi-check2-square me-2 fs-6"></i>
+                <span><span id="bulkSelectedCountText">0</span> data laporan dipilih</span>
+              </div>
+              <div class="d-flex align-items-center gap-2">
+                <button type="button" class="btn btn-sm btn-outline-secondary bg-white py-1 px-2" onclick="clearBulkDeleteSelection()">
+                  Batal Pilih
+                </button>
+                <button type="button" class="btn btn-sm btn-danger fw-semibold py-1 px-3 shadow-sm" onclick="confirmBulkDeleteChecklists()">
+                  <i class="bi bi-trash3-fill me-1"></i> Hapus Terpilih (<span id="bulkDeleteBtnCount">0</span>)
+                </button>
+              </div>
+            </div>
+
             <!-- TABLE -->
             <div class="table-responsive">
               <table class="table table-hover align-middle">
                 <thead class="table-dark">
                   <tr class="small text-secondary">
+                    <th class="text-center d-none" id="thBulkCheck" style="width: 38px;">
+                      <input type="checkbox" class="form-check-input" id="chkSelectAllHistory" onchange="toggleSelectAllHistory(this.checked)" title="Pilih semua data yang sedang tampil di tabel" style="cursor: pointer;">
+                    </th>
                     <th>Tanggal</th>
                     <th>Kategori</th>
                     <th>Objek & Lokasi</th>
@@ -2189,6 +2208,7 @@
         else if (action === "saveMasterAset") runner.saveMasterAset(data.payload);
         else if (action === "exportToPrintableTemplate") runner.exportToPrintableTemplate(data.kategori, data.tanggal);
         else if (action === "deleteChecklist") runner.deleteChecklist(data.id, data.requestingUser);
+        else if (action === "deleteMultipleChecklists") runner.deleteMultipleChecklists(data.ids, data.requestingUser);
       } else {
         // Mode 2: GitHub Pages / Server Eksternal (CORS Simple Request via POST) dengan Timeout 65 detik
         const controller = new AbortController();
@@ -3777,6 +3797,24 @@ function formatDurasiPenanganan(item) {
         if (res && (res.status === "success" || res.asetList || res.userList)) {
           masterAsets = Array.isArray(res.asets) ? res.asets : (Array.isArray(res.asetList) ? res.asetList : []);
           masterUsers = Array.isArray(res.users) ? res.users : (Array.isArray(res.userList) ? res.userList : []);
+          if (currentUser && currentUser.id && Array.isArray(masterUsers)) {
+            const freshMe = masterUsers.find(u => u && String(u.id || "").trim().toUpperCase() === String(currentUser.id).trim().toUpperCase());
+            if (freshMe && freshMe.nama) {
+              if (currentUser.nama !== freshMe.nama || (freshMe.role && currentUser.role !== freshMe.role)) {
+                currentUser.nama = freshMe.nama;
+                if (freshMe.role) currentUser.role = freshMe.role;
+                try { localStorage.setItem("sarpras_user", JSON.stringify(currentUser)); } catch (e) {}
+                const navNm = document.getElementById("navUserName");
+                if (navNm) navNm.innerText = currentUser.nama;
+                const lockedInp = document.getElementById("inputPetugasDirect");
+                if (lockedInp) lockedInp.value = currentUser.nama;
+                const scopeBdg = document.getElementById("userHistoryScopeBadge");
+                if (scopeBdg && isPetugas) {
+                  scopeBdg.innerHTML = `<span class="badge bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25 px-2 py-1"><i class="bi bi-person-fill-lock me-1"></i> Data Khusus Petugas: <strong>${escapeHtml(currentUser.nama)}</strong></span>`;
+                }
+              }
+            }
+          }
           populateAsetDropdown();
           renderPhotoList('sebelum');
           renderPhotoList('sesudah');
@@ -4966,6 +5004,7 @@ function formatDurasiPenanganan(item) {
       const payload = {
         tanggal: document.getElementById("inputTanggal").value,
         petugas: petugas,
+        petugasId: resolveMasterUserIdByName(petugas) || ((!currentUser || (currentUser.role && (currentUser.role.toLowerCase().indexOf("admin") !== -1 || currentUser.role.toLowerCase().indexOf("pengawas") !== -1))) ? "" : (currentUser.id || "")),
         kategori: document.querySelector('input[name="kategoriRadio"]:checked').value,
         objekLokasi: document.getElementById("inputObjekLokasi").value,
         kodeAset: document.getElementById("inputKodeAset").value,
@@ -5252,8 +5291,9 @@ function formatDurasiPenanganan(item) {
         (currentUser.role.toLowerCase().indexOf("admin") !== -1 || currentUser.role.toLowerCase().indexOf("pengawas") !== -1);
       
       const filterPayload = {};
-      if (!isAdmin && currentUser && currentUser.nama) {
-        filterPayload.petugas = currentUser.nama;
+      if (!isAdmin && currentUser) {
+        if (currentUser.nama) filterPayload.petugas = currentUser.nama;
+        if (currentUser.id) filterPayload.petugasId = currentUser.id;
       }
 
       runBackend("getChecklistHistory", { filter: filterPayload, requestingUser: currentUser }, function(data) {
@@ -5355,6 +5395,30 @@ function formatDurasiPenanganan(item) {
       return rBase === uBase;
     }
 
+    function resolveMasterUserIdByName(rawName) {
+      const s = String(rawName || "").toLowerCase().trim();
+      if (!s || !Array.isArray(masterUsers)) return "";
+      const exact = masterUsers.find(u => u && u.id && String(u.nama || "").toLowerCase().trim() === s);
+      if (exact) return String(exact.id).trim();
+      const bKey = normalizeBasePetugasName(s);
+      if (!bKey) return "";
+      const byBase = masterUsers.find(u => u && u.id && normalizeBasePetugasName(u.nama) === bKey);
+      return byBase ? String(byBase.id).trim() : "";
+    }
+
+    function isMatchItemToUser(item, targetUserId, targetUserNama) {
+      if (!item) return false;
+      const effItemId = String(item.petugasId || "").trim() || resolveMasterUserIdByName(item.petugas);
+      const effTargetId = String(targetUserId || "").trim() || resolveMasterUserIdByName(targetUserNama);
+      if (effItemId && effTargetId) {
+        return effItemId.toUpperCase() === effTargetId.toUpperCase();
+      }
+      if (effItemId || effTargetId) {
+        return false;
+      }
+      return isSamePetugasIdentity(item.petugas, targetUserNama);
+    }
+
     function filterHistoryLocal() {
       const kw = (document.getElementById("filterKeyword") ? document.getElementById("filterKeyword").value : "").toLowerCase().trim();
       const kat = (document.getElementById("filterKategori") ? document.getElementById("filterKategori").value : "semua").toLowerCase();
@@ -5387,11 +5451,11 @@ function formatDurasiPenanganan(item) {
       }
 
       const filtered = (Array.isArray(currentHistoryData) ? currentHistoryData : []).filter(item => {
-        // 1. ISOLASI PETUGAS LAPANGAN:
-        if (!isAdmin && currentUser && currentUser.nama) {
-          if (!isSamePetugasIdentity(item.petugas, currentUser.nama)) return false;
+        // 1. ISOLASI PETUGAS LAPANGAN (BERBASIS ID USER + FALLBACK NAMA):
+        if (!isAdmin && currentUser && (currentUser.id || currentUser.nama)) {
+          if (!isMatchItemToUser(item, currentUser.id, currentUser.nama)) return false;
         } else if (petugas !== "semua") {
-          if (!isSamePetugasIdentity(item.petugas, petugas)) return false;
+          if (!isMatchItemToUser(item, "", petugas)) return false;
         }
 
         // 2. FILTER KATEGORI:
@@ -6056,12 +6120,146 @@ function formatDurasiPenanganan(item) {
       });
     }
 
+    let selectedBulkDeleteIds = new Set();
+    let currentRenderedHistoryIds = [];
+
+    function updateBulkDeleteBar() {
+      const isAdmin = currentUser && currentUser.role &&
+        (currentUser.role.toLowerCase().indexOf("admin") !== -1 || currentUser.role.toLowerCase().indexOf("pengawas") !== -1);
+      const bar = document.getElementById("bulkDeleteActionBar");
+      const cntTxt = document.getElementById("bulkSelectedCountText");
+      const cntBtn = document.getElementById("bulkDeleteBtnCount");
+      const chkAll = document.getElementById("chkSelectAllHistory");
+
+      if (!isAdmin || selectedBulkDeleteIds.size === 0) {
+        if (bar) bar.classList.add("d-none");
+      } else {
+        if (bar) bar.classList.remove("d-none");
+        if (cntTxt) cntTxt.innerText = selectedBulkDeleteIds.size;
+        if (cntBtn) cntBtn.innerText = selectedBulkDeleteIds.size;
+      }
+
+      if (chkAll) {
+        chkAll.checked = currentRenderedHistoryIds.length > 0 &&
+          currentRenderedHistoryIds.every(id => selectedBulkDeleteIds.has(id));
+      }
+    }
+
+    function toggleRowBulkSelect(id, isChecked) {
+      if (!id) return;
+      if (isChecked) selectedBulkDeleteIds.add(id);
+      else selectedBulkDeleteIds.delete(id);
+      updateBulkDeleteBar();
+    }
+
+    function toggleSelectAllHistory(isChecked) {
+      // Hanya pilih / batalkan baris yang SEDANG TAMPIL sesuai filter aktif di layar
+      currentRenderedHistoryIds.forEach(id => {
+        if (isChecked) selectedBulkDeleteIds.add(id);
+        else selectedBulkDeleteIds.delete(id);
+      });
+      document.querySelectorAll(".chk-row-history").forEach(cb => {
+        const rowId = cb.getAttribute("data-id");
+        if (rowId && currentRenderedHistoryIds.includes(rowId)) {
+          cb.checked = isChecked;
+        }
+      });
+      updateBulkDeleteBar();
+    }
+
+    function clearBulkDeleteSelection() {
+      selectedBulkDeleteIds.clear();
+      document.querySelectorAll(".chk-row-history").forEach(cb => { cb.checked = false; });
+      updateBulkDeleteBar();
+    }
+
+    function confirmBulkDeleteChecklists() {
+      const isAdmin = currentUser && currentUser.role &&
+        (currentUser.role.toLowerCase().indexOf("admin") !== -1 || currentUser.role.toLowerCase().indexOf("pengawas") !== -1);
+      if (!isAdmin) {
+        Swal.fire("Akses Ditolak", "Hanya Administrator / Pengawas yang dapat menghapus data.", "warning");
+        return;
+      }
+      const idsToDel = Array.from(selectedBulkDeleteIds);
+      if (idsToDel.length === 0) return;
+
+      const previewItems = idsToDel.slice(0, 6).map(id => {
+        const found = (Array.isArray(currentHistoryData) ? currentHistoryData.find(x => x.id === id) : null) || globalItemsCache[id];
+        const obj = found && found.objekLokasi ? (" — " + escapeHtml(found.objekLokasi)) : "";
+        return `<li><code>${escapeHtml(id)}</code>${obj}</li>`;
+      }).join("");
+      const moreText = idsToDel.length > 6 ? `<li class="text-muted">...dan ${idsToDel.length - 6} laporan lainnya</li>` : "";
+
+      Swal.fire({
+        title: `Hapus Permanen ${idsToDel.length} Data?`,
+        html: `
+          <div class="text-start">
+            <p class="mb-2">Anda akan menghapus permanen <strong>${idsToDel.length} laporan</strong> terpilih:</p>
+            <ul class="small bg-light border rounded py-2 pe-2 mb-3" style="max-height: 150px; overflow-y: auto;">
+              ${previewItems}
+              ${moreText}
+            </ul>
+            <div class="alert alert-danger py-2 px-3 small mb-0 d-flex align-items-center" style="background-color: #FEF2F2; border: 1.5px solid #FCA5A5; color: #991B1B; border-radius: 10px;">
+              <i class="bi bi-exclamation-triangle-fill fs-5 me-2 text-danger"></i>
+              <div>Seluruh baris terpilih di Google Sheets beserta file fotonya di Google Drive akan <strong>dihapus permanen</strong>.</div>
+            </div>
+          </div>
+        `,
+        icon: "warning",
+        showCancelButton: true,
+        confirmButtonColor: "#DC2626",
+        cancelButtonColor: "#64748B",
+        confirmButtonText: `<i class="bi bi-trash3-fill me-1"></i> Ya, Hapus ${idsToDel.length} Data`,
+        cancelButtonText: "Batal",
+        focusCancel: true
+      }).then((result) => {
+        if (result.isConfirmed) {
+          showLoading(`Menghapus ${idsToDel.length} laporan terpilih...`, "Membersihkan Google Sheets & Google Drive...");
+          runBackend("deleteMultipleChecklists", { ids: idsToDel, requestingUser: currentUser }, function(res) {
+            hideLoading();
+            if (res && res.status === "success") {
+              selectedBulkDeleteIds.clear();
+              updateBulkDeleteBar();
+              Swal.fire({
+                icon: "success",
+                title: "Berhasil Dihapus!",
+                text: res.message || "Seluruh data terpilih telah dihapus permanen.",
+                confirmButtonColor: "#1D4ED8"
+              });
+              loadHistory();
+              loadDashboard();
+            } else {
+              Swal.fire("Gagal Menghapus", (res && res.message) || "Terjadi kendala saat menghapus data.", "error");
+            }
+          }, function(err) {
+            hideLoading();
+            if (isNetworkError(err)) showNetworkErrorAlert();
+            else Swal.fire("Error", err.message || err.toString(), "error");
+          });
+        }
+      });
+    }
+
     function renderHistoryTable(data) {
       const tbody = document.getElementById("historyTableBody");
       const isAdmin = currentUser && currentUser.role && 
         (currentUser.role.toLowerCase().indexOf("admin") !== -1 || currentUser.role.toLowerCase().indexOf("pengawas") !== -1);
+
+      const thBulk = document.getElementById("thBulkCheck");
+      if (thBulk) thBulk.classList.toggle("d-none", !isAdmin);
+
+      // Bersihkan ID yang sudah tidak ada di currentHistoryData
+      const validAllIds = new Set((Array.isArray(currentHistoryData) ? currentHistoryData : []).map(x => x && x.id).filter(Boolean));
+      Array.from(selectedBulkDeleteIds).forEach(selId => {
+        if (!validAllIds.has(selId)) selectedBulkDeleteIds.delete(selId);
+      });
+
+      currentRenderedHistoryIds = (Array.isArray(data) ? data : []).map(x => x && x.id).filter(Boolean);
+      updateBulkDeleteBar();
+
       if (!data || data.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="9" class="text-center py-4 text-muted">Tidak ada data checklist yang sesuai.</td></tr>';
+        const colSpanCount = isAdmin ? 10 : 9;
+        tbody.innerHTML = `<tr><td colspan="${colSpanCount}" class="text-center py-4 text-muted">Tidak ada data checklist yang sesuai.</td></tr>`;
         return;
       }
 
@@ -6178,8 +6376,10 @@ function formatDurasiPenanganan(item) {
           </div>
         `;
 
+        const isRowChecked = isAdmin && selectedBulkDeleteIds.has(item.id);
         html += `
-          <tr>
+          <tr class="${isRowChecked ? 'table-danger bg-opacity-10' : ''}">
+            ${isAdmin ? `<td class="text-center"><input type="checkbox" class="form-check-input chk-row-history" data-id="${escapeHtml(item.id)}" ${isRowChecked ? 'checked' : ''} onchange="toggleRowBulkSelect('${escapeHtml(item.id)}', this.checked)" style="cursor: pointer;"></td>` : ''}
             <td class="small fw-semibold text-secondary">${escapeHtml(formatOnlyDate(item.tanggal))}</td>
             <td><span class="badge bg-light text-dark border">${escapeHtml(item.kategori)}</span></td>
             <td>
