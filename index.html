@@ -4130,15 +4130,25 @@ function formatDurasiPenanganan(item) {
       const currentVal = (select.value || "semua").toLowerCase();
       select.innerHTML = '<option value="semua">Semua Petugas</option>';
       
-      const setPetugas = new Set();
+      const baseToOfficial = new Map();
       (Array.isArray(masterUsers) ? masterUsers : []).forEach(u => {
-        if (u && u.nama) setPetugas.add(u.nama.trim());
+        if (u && u.nama && u.nama.trim()) {
+          const nm = u.nama.trim();
+          const bKey = normalizeBasePetugasName(nm) || nm.toLowerCase();
+          baseToOfficial.set(bKey, nm);
+        }
       });
       (Array.isArray(currentHistoryData) ? currentHistoryData : []).forEach(item => {
-        if (item && item.petugas) setPetugas.add(item.petugas.trim());
+        if (item && item.petugas && item.petugas.trim()) {
+          const nm = item.petugas.trim();
+          const bKey = normalizeBasePetugasName(nm) || nm.toLowerCase();
+          if (!baseToOfficial.has(bKey)) {
+            baseToOfficial.set(bKey, nm);
+          }
+        }
       });
 
-      Array.from(setPetugas).sort().forEach(nama => {
+      Array.from(baseToOfficial.values()).sort().forEach(nama => {
         const opt = document.createElement("option");
         opt.value = nama.toLowerCase();
         opt.text = `👤 ${nama}`;
@@ -5334,13 +5344,11 @@ function formatDurasiPenanganan(item) {
       const u = String(userNama || "").toLowerCase().trim();
       if (!u) return true;
       if (!r) return false;
-      if (r === u || r.indexOf(u) !== -1) return true;
+      if (r === u) return true;
       const rBase = normalizeBasePetugasName(r);
       const uBase = normalizeBasePetugasName(u);
-      if (!uBase) return false;
-      if (rBase === uBase) return true;
-      if (r.indexOf(uBase) !== -1 || (rBase.length >= 3 && uBase.indexOf(rBase) !== -1)) return true;
-      return false;
+      if (!rBase || !uBase) return false;
+      return rBase === uBase;
     }
 
     function filterHistoryLocal() {
