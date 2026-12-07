@@ -2490,18 +2490,14 @@
 
         showLoading("Membuat berkas PDF...", "Mengonversi tampilan menjadi file .pdf...");
 
-        // Buat salinan offscreen dengan opacity: 1 agar html2canvas merender penuh
+        // Buat elemen bersih TANPA position:fixed atau left:-15000px agar html2pdf__container merender tepat di (0,0)
         const exportWrapper = document.createElement("div");
-        exportWrapper.style.position = "fixed";
-        exportWrapper.style.left = "-15000px";
-        exportWrapper.style.top = "0";
-        exportWrapper.style.width = isLandscape ? "1060px" : "790px";
+        exportWrapper.style.width = "100%";
+        exportWrapper.style.boxSizing = "border-box";
         exportWrapper.style.background = "#FFFFFF";
         exportWrapper.style.backgroundColor = "#FFFFFF";
         exportWrapper.style.color = "#0F172A";
-        exportWrapper.style.padding = "12px";
-        exportWrapper.style.opacity = "1";
-        exportWrapper.style.zIndex = "-1";
+        exportWrapper.style.padding = "4px";
         exportWrapper.innerHTML = sourceContainer.innerHTML;
 
         // Ganti URL foto Google Drive dengan Base64 agar bebas blokir CORS
@@ -2523,11 +2519,9 @@
           tr.style.breakInside = "avoid";
         });
 
-        document.body.appendChild(exportWrapper);
-
-        // Tunggu sebentar agar seluruh gambar base64 selesai decode di DOM
+        // Tunggu decode gambar base64 sebelum masuk html2pdf
         await Promise.all(cloneImgs.map(img => new Promise(res => {
-          if (img.complete) return res();
+          if (img.complete && img.naturalWidth > 0) return res();
           img.onload = img.onerror = res;
           setTimeout(res, 1500);
         })));
@@ -2541,6 +2535,9 @@
             useCORS: true,
             allowTaint: false,
             backgroundColor: "#FFFFFF",
+            scrollX: 0,
+            scrollY: 0,
+            windowWidth: isLandscape ? 1120 : 820,
             logging: false
           },
           jsPDF: {
@@ -2552,8 +2549,6 @@
         };
 
         await html2pdf().set(opt).from(exportWrapper).save();
-
-        document.body.removeChild(exportWrapper);
         hideLoading();
         document.title = originalDocTitle;
 
