@@ -589,6 +589,13 @@
     /* ========================================== */
     /* CETAK DOKUMEN KERJA / PDF STYLING */
     /* ========================================== */
+    .html2pdf__container {
+      left: 0 !important;
+      right: auto !important;
+      top: 0 !important;
+      margin: 0 !important;
+    }
+
     #printableReportContainer {
       position: fixed !important;
       left: -99999px !important;
@@ -2537,7 +2544,6 @@
             backgroundColor: "#FFFFFF",
             scrollX: 0,
             scrollY: 0,
-            windowWidth: isLandscape ? 1120 : 820,
             logging: false
           },
           jsPDF: {
