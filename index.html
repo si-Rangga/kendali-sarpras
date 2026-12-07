@@ -22,6 +22,8 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <!-- SweetAlert2 -->
   <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+  <!-- html2pdf.js untuk Download PDF langsung -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
 
   <style>
 
@@ -2209,6 +2211,7 @@
         else if (action === "exportToPrintableTemplate") runner.exportToPrintableTemplate(data.kategori, data.tanggal);
         else if (action === "deleteChecklist") runner.deleteChecklist(data.id, data.requestingUser);
         else if (action === "deleteMultipleChecklists") runner.deleteMultipleChecklists(data.ids, data.requestingUser);
+        else if (action === "getDriveImagesBase64") runner.getDriveImagesBase64(data.fileIds);
       } else {
         // Mode 2: GitHub Pages / Server Eksternal (CORS Simple Request via POST) dengan Timeout 65 detik
         const controller = new AbortController();
@@ -2418,10 +2421,163 @@
       });
     }
 
+    function askPrintOrDownloadMode(callback) {
+      Swal.fire({
+        icon: "question",
+        title: "Pilih Metode Dokumen",
+        html: '<div class="small text-secondary">Pilih <b>Download File PDF</b> untuk langsung menyimpan berkas <code>.pdf</code> ke perangkat, atau <b>Cetak ke Printer</b> untuk membuka dialog print.</div>',
+        showCancelButton: true,
+        showDenyButton: true,
+        confirmButtonText: '<i class="bi bi-file-earmark-arrow-down-fill me-1"></i> Download File PDF',
+        denyButtonText: '<i class="bi bi-printer-fill me-1"></i> Cetak ke Printer',
+        cancelButtonText: 'Batal',
+        confirmButtonColor: '#1D4ED8',
+        denyButtonColor: '#0F172A',
+        cancelButtonColor: '#64748B'
+      }).then((result) => {
+        if (result.isConfirmed) {
+          callback("download");
+        } else if (result.isDenied) {
+          callback("print");
+        }
+      });
+    }
+
+    async function downloadPrintableElementAsPdf(sourceContainer, pdfTitle, isLandscape, originalDocTitle) {
+      if (typeof html2pdf === "undefined") {
+        hideLoading();
+        Swal.fire("Info", "Library pembuat PDF belum termuat. Silakan coba Cetak ke Printer lalu pilih 'Simpan sebagai PDF'.", "warning");
+        document.title = originalDocTitle;
+        return;
+      }
+
+      try {
+        showLoading("Menyusun file PDF & foto...", "Mengambil gambar resolusi cetak dari Google Drive...");
+
+        // Kumpulkan seluruh ID file Google Drive yang ada di laporan
+        const origImgs = Array.from(sourceContainer.querySelectorAll("img"));
+        const idSet = new Set();
+        origImgs.forEach(img => {
+          const src = img.getAttribute("src") || "";
+          if (src && !src.startsWith("data:")) {
+            const fid = extractGoogleDriveFileId(src);
+            if (fid) idSet.add(fid);
+          }
+        });
+
+        const allIds = Array.from(idSet);
+        const imageMap = {};
+
+        // Ambil foto Base64 dalam batch per 15 gambar agar stabil & tidak timeout
+        const batchSize = 15;
+        for (let b = 0; b < allIds.length; b += batchSize) {
+          const batchIds = allIds.slice(b, b + batchSize);
+          showLoading(
+            "Menyiapkan file PDF...",
+            `Mengambil foto lampiran (${Math.min(b + batchSize, allIds.length)} / ${allIds.length})...`
+          );
+          await new Promise((resolve) => {
+            runBackend("getDriveImagesBase64", { fileIds: batchIds }, function(res) {
+              if (res && res.images) {
+                Object.assign(imageMap, res.images);
+              }
+              resolve();
+            }, function() {
+              resolve();
+            });
+          });
+        }
+
+        showLoading("Membuat berkas PDF...", "Mengonversi tampilan menjadi file .pdf...");
+
+        // Buat salinan offscreen dengan opacity: 1 agar html2canvas merender penuh
+        const exportWrapper = document.createElement("div");
+        exportWrapper.style.position = "fixed";
+        exportWrapper.style.left = "-15000px";
+        exportWrapper.style.top = "0";
+        exportWrapper.style.width = isLandscape ? "1060px" : "790px";
+        exportWrapper.style.background = "#FFFFFF";
+        exportWrapper.style.backgroundColor = "#FFFFFF";
+        exportWrapper.style.color = "#0F172A";
+        exportWrapper.style.padding = "12px";
+        exportWrapper.style.opacity = "1";
+        exportWrapper.style.zIndex = "-1";
+        exportWrapper.innerHTML = sourceContainer.innerHTML;
+
+        // Ganti URL foto Google Drive dengan Base64 agar bebas blokir CORS
+        const cloneImgs = Array.from(exportWrapper.querySelectorAll("img"));
+        cloneImgs.forEach(img => {
+          const src = img.getAttribute("src") || "";
+          if (src && !src.startsWith("data:")) {
+            const fid = extractGoogleDriveFileId(src);
+            if (fid && imageMap[fid]) {
+              img.setAttribute("src", imageMap[fid]);
+            }
+          }
+          img.removeAttribute("referrerpolicy");
+        });
+
+        // Pastikan baris tabel tidak terpotong di tengah halaman PDF
+        exportWrapper.querySelectorAll("tr").forEach(tr => {
+          tr.style.pageBreakInside = "avoid";
+          tr.style.breakInside = "avoid";
+        });
+
+        document.body.appendChild(exportWrapper);
+
+        // Tunggu sebentar agar seluruh gambar base64 selesai decode di DOM
+        await Promise.all(cloneImgs.map(img => new Promise(res => {
+          if (img.complete) return res();
+          img.onload = img.onerror = res;
+          setTimeout(res, 1500);
+        })));
+
+        const opt = {
+          margin: [8, 8, 8, 8],
+          filename: pdfTitle + ".pdf",
+          image: { type: "jpeg", quality: 0.92 },
+          html2canvas: {
+            scale: 2,
+            useCORS: true,
+            allowTaint: false,
+            backgroundColor: "#FFFFFF",
+            logging: false
+          },
+          jsPDF: {
+            unit: "mm",
+            format: "a4",
+            orientation: isLandscape ? "landscape" : "portrait"
+          },
+          pagebreak: { mode: ["css", "legacy"], avoid: ["tr"] }
+        };
+
+        await html2pdf().set(opt).from(exportWrapper).save();
+
+        document.body.removeChild(exportWrapper);
+        hideLoading();
+        document.title = originalDocTitle;
+
+        Swal.fire({
+          icon: "success",
+          title: "PDF Berhasil Diunduh!",
+          text: `File "${pdfTitle}.pdf" telah tersimpan di perangkat Anda.`,
+          timer: 2200,
+          showConfirmButton: false
+        });
+      } catch (err) {
+        hideLoading();
+        document.title = originalDocTitle;
+        console.error("Download PDF error:", err);
+        Swal.fire("Gagal Membuat PDF", "Terjadi kendala saat mengonversi PDF: " + (err && err.message ? err.message : err), "error");
+      }
+    }
+
     function handlePrintCurrentDetail() {
       if (!currentDetailItemForPrint) return;
-      getReportSignerSettings(false, function(signerSettings) {
-        printSingleWorkOrder(currentDetailItemForPrint, signerSettings);
+      askPrintOrDownloadMode(function(outputMode) {
+        getReportSignerSettings(false, function(signerSettings) {
+          printSingleWorkOrder(currentDetailItemForPrint, signerSettings, outputMode);
+        });
       });
     }
 
@@ -2644,7 +2800,7 @@ function formatDurasiPenanganan(item) {
       }
     }
 
-    function printSingleWorkOrder(item, signerSettings) {
+    function printSingleWorkOrder(item, signerSettings, outputMode) {
       if (!item) return;
       showLoading("Menyiapkan dokumen PDF & foto...");
 
@@ -3017,6 +3173,11 @@ function formatDurasiPenanganan(item) {
         }, 1500);
       }
 
+      if (outputMode === "download") {
+        downloadPrintableElementAsPdf(container, uniquePdfTitle, false, originalDocTitle);
+        return;
+      }
+
       // Hard safety timeout: jika gambar lambat atau macet, print tetap terbuka maksimal dalam 2 detik!
       const safetyTimer = setTimeout(triggerPrintDialog, 2000);
 
@@ -3050,12 +3211,14 @@ function formatDurasiPenanganan(item) {
         return;
       }
 
-      getReportSignerSettings(true, function(signerSettings) {
-        executePrintFilteredHistory(dataToPrint, signerSettings);
+      askPrintOrDownloadMode(function(outputMode) {
+        getReportSignerSettings(true, function(signerSettings) {
+          executePrintFilteredHistory(dataToPrint, signerSettings, outputMode);
+        });
       });
     }
 
-    function executePrintFilteredHistory(dataToPrint, signerSettings) {
+    function executePrintFilteredHistory(dataToPrint, signerSettings, outputMode) {
       showLoading("Menyiapkan dokumen rekap PDF berwarna...");
       const todayStr = new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
 
@@ -3067,7 +3230,8 @@ function formatDurasiPenanganan(item) {
       const endEl = document.getElementById("filterEndDate");
 
       const katLabel = katEl && katEl.value !== "semua" ? katEl.options[katEl.selectedIndex].text : "Semua Kategori";
-      const statLabel = statEl && statEl.value !== "semua" ? statEl.options[statEl.selectedIndex].text : "Semua Status";
+      const statLabelRaw = statEl && statEl.value !== "semua" ? statEl.options[statEl.selectedIndex].text : "Semua Status";
+      const statLabel = statLabelRaw.replace(/[^\x20-\x7E\u00A0-\u024F]/g, "").trim() || statLabelRaw;
       const fPetugasBox = document.getElementById("filterPetugasContainer");
       const isPetugasFilterActive = fPetugasBox && !fPetugasBox.classList.contains("d-none");
       const petLabel = isPetugasFilterActive && petEl && petEl.value !== "semua" 
@@ -3112,14 +3276,17 @@ function formatDurasiPenanganan(item) {
         let fotoHtml = '<div style="display: flex; gap: 4px; justify-content: center; align-items: center; flex-wrap: wrap;">';
         let hasAnyPhoto = false;
 
+        const stRowRekapLow = String(item.status || "").toLowerCase();
+        const isBaikRowRekap = stRowRekapLow.indexOf("kondisi baik") !== -1 || stRowRekapLow.indexOf("nihil") !== -1;
+        const sblmBorderCol = isBaikRowRekap ? "#38BDF8" : "#DC2626";
         sblmList.forEach((f, fIdx) => {
           const u = getImgSrc(f);
           if (u) {
             hasAnyPhoto = true;
             fotoHtml += `
               <div style="text-align: center; display: inline-block;">
-                <img src="${u}" referrerpolicy="no-referrer" style="width: 36px; height: 36px; object-fit: cover; border-radius: 4px; border: 1.5px solid #DC2626 !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important;" alt="Sblm #${fIdx + 1}" title="Foto Sebelum #${fIdx + 1}">
-                ${sblmList.length > 1 ? `<div style="font-size: 6pt; color: #DC2626; font-weight: bold; line-height: 1; margin-top: 1px;">Sblm #${fIdx + 1}</div>` : ''}
+                <img src="${u}" referrerpolicy="no-referrer" style="width: 36px; height: 36px; object-fit: cover; border-radius: 4px; border: 1.5px solid ${sblmBorderCol} !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important;" alt="${isBaikRowRekap ? 'Foto Kondisi' : 'Sblm #' + (fIdx + 1)}" title="${isBaikRowRekap ? 'Foto Kondisi #' + (fIdx + 1) : 'Foto Sebelum #' + (fIdx + 1)}">
+                ${(!isBaikRowRekap && sblmList.length > 1) ? `<div style="font-size: 6pt; color: #DC2626; font-weight: bold; line-height: 1; margin-top: 1px;">Sblm #${fIdx + 1}</div>` : ''}
               </div>
             `;
           }
@@ -3378,7 +3545,7 @@ function formatDurasiPenanganan(item) {
                 <th style="padding: 7px 4px; border: 1px solid #1E3A8A; width: 11%; text-align: center; background-color: #1E3A8A !important; color: #FFFFFF !important;">Status & Durasi</th>
                 <th style="padding: 7px 4px; border: 1px solid #1E3A8A; width: 18%; text-align: center; background-color: #1E3A8A !important; color: #FFFFFF !important;">
                   Dokumentasi Foto<br>
-                  <span style="font-size: 6.5pt; font-weight: normal; color: #E0E7FF; letter-spacing: 0.3px;">(🔴 Sblm | 🟡 Prog | 🟢 Ssdh)</span>
+                  <span style="font-size: 6.5pt; font-weight: normal; color: #E0E7FF; letter-spacing: 0.3px;">(🔴 Sblm | 🟡 Prog | 🟢 Ssdh | <span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:#38BDF8;vertical-align:middle;margin-right:2px;-webkit-print-color-adjust:exact;print-color-adjust:exact;"></span>Kondisi)</span>
                 </th>
                 <th style="padding: 7px 4px; border: 1px solid #1E3A8A; width: 8%; text-align: center; background-color: #1E3A8A !important; color: #FFFFFF !important;">Petugas</th>
               </tr>
@@ -3442,6 +3609,11 @@ function formatDurasiPenanganan(item) {
           document.title = originalDocTitle;
           darkBackdrops.forEach(el => el.style.removeProperty("display"));
         }, 1500);
+      }
+
+      if (outputMode === "download") {
+        downloadPrintableElementAsPdf(container, uniquePdfTitle, true, originalDocTitle);
+        return;
       }
 
       // Hard safety timeout: maksimal 3.5 detik untuk rekap data riwayat
