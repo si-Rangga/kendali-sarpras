@@ -2801,6 +2801,75 @@ function formatDurasiPenanganan(item) {
       }
     }
 
+    function formatCatatanForDisplay(rawCatatan, itemStatus) {
+      const raw = String(rawCatatan || "").trim();
+      if (!raw) return null;
+
+      const stLow = String(itemStatus || "").toLowerCase();
+      const isCurrentlyDitunda = stLow.indexOf("tunda") !== -1 || stLow.indexOf("tidak dikerjakan") !== -1;
+      const hasArahan = raw.indexOf("ARAHAN PIMPINAN") !== -1;
+
+      if (!hasArahan) {
+        return {
+          isPendingWarning: isCurrentlyDitunda,
+          pdfLabel: isCurrentlyDitunda ? "⚠️ ARAHAN PIMPINAN / KETERANGAN PENUNDAAN PEKERJAAN:" : "Catatan Koordinasi Vendor / Arahan Tambahan:",
+          detailLabel: isCurrentlyDitunda ? "Arahan Pimpinan / Catatan:" : "Catatan Tambahan:",
+          text: raw
+        };
+      }
+
+      // Ekstrak Alasan Utama & Keterangan Bebas tanpa duplikasi
+      const alasanMatch = raw.match(/-\s*Alasan Utama:\s*([^\n\r]+)/i);
+      const alasan = alasanMatch ? alasanMatch[1].trim() : "";
+      let ketLines = [];
+      raw.split(/\r?\n/).forEach(line => {
+        const m = line.match(/^\s*-\s*Keterangan Bebas:\s*(.+)$/i);
+        if (m) {
+          const val = m[1].replace(/\[ARAHAN PIMPINAN:[^\]]*\]/gi, "").trim();
+          if (val && !ketLines.includes(val)) ketLines.push(val);
+        }
+      });
+
+      // Catatan non-arahan lain jika ada
+      const otherLines = raw
+        .replace(/\[ARAHAN PIMPINAN:\s*DITUNDA\s*\/\s*TIDAK DIKERJAKAN\]/gi, "")
+        .split(/\r?\n/)
+        .map(l => l.trim())
+        .filter(l => l && !l.startsWith("- Alasan Utama:") && !l.startsWith("- Keterangan Bebas:"));
+
+      if (isCurrentlyDitunda) {
+        const parts = ["[ARAHAN PIMPINAN: DITUNDA / TIDAK DIKERJAKAN]"];
+        if (alasan) parts.push("- Alasan Utama: " + alasan);
+        if (ketLines.length > 0) parts.push("- Keterangan Bebas: " + ketLines.join("; "));
+        if (otherLines.length > 0) parts.push(otherLines.join("\n"));
+        return {
+          isPendingWarning: true,
+          pdfLabel: "⚠️ ARAHAN PIMPINAN / KETERANGAN PENUNDAAN PEKERJAAN:",
+          detailLabel: "Arahan Pimpinan / Catatan:",
+          text: parts.join("\n")
+        };
+      }
+
+      // Jika status sudah On Progress / Selesai: tampilkan sebagai catatan riwayat netral (bukan kotak peringatan kuning)
+      const histDetail = [alasan, ketLines.join("; ")].filter(Boolean).join(" — ");
+      const summaryParts = [];
+      if (histDetail) {
+        summaryParts.push("Riwayat sebelumnya sempat ditunda (" + histDetail + "), kemudian dilanjutkan kembali.");
+      }
+      if (otherLines.length > 0) {
+        summaryParts.push(otherLines.join("\n"));
+      }
+      const cleanSummary = summaryParts.join("\n").trim();
+      if (!cleanSummary) return null;
+
+      return {
+        isPendingWarning: false,
+        pdfLabel: "Catatan Koordinasi / Riwayat Penanganan:",
+        detailLabel: "Catatan / Riwayat Penanganan:",
+        text: cleanSummary
+      };
+    }
+
     function printSingleWorkOrder(item, signerSettings, outputMode) {
       if (!item) return;
       showLoading("Menyiapkan dokumen PDF & foto...");
@@ -2995,16 +3064,20 @@ function formatDurasiPenanganan(item) {
             </div>
           </div>
 
-          ${item.catatan ? `
-          <div style="margin-bottom: 12px;">
-            <div style="font-size: 9pt; font-weight: 700; color: ${item.catatan.indexOf('ARAHAN PIMPINAN') !== -1 ? '#B45309' : '#475569'}; margin-bottom: 3px;">
-              ${item.catatan.indexOf('ARAHAN PIMPINAN') !== -1 ? '⚠️ ARAHAN PIMPINAN / KETERANGAN PENUNDAAN PEKERJAAN:' : 'Catatan Koordinasi Vendor / Arahan Tambahan:'}
-            </div>
-            <div style="border: 1px solid ${item.catatan.indexOf('ARAHAN PIMPINAN') !== -1 ? '#FDE68A' : '#E2E8F0'}; background: ${item.catatan.indexOf('ARAHAN PIMPINAN') !== -1 ? '#FEF3C7' : '#F8FAFC'}; padding: 8px 12px; border-radius: 6px; font-size: 8.5pt; color: #0F172A; white-space: pre-line;">
-              ${escapeHtml(item.catatan)}
-            </div>
-          </div>
-          ` : ''}
+          ${(() => {
+            const cInfo = formatCatatanForDisplay(item.catatan, item.status);
+            if (!cInfo) return '';
+            return `
+              <div style="margin-bottom: 12px;">
+                <div style="font-size: 9pt; font-weight: 700; color: ${cInfo.isPendingWarning ? '#B45309' : '#475569'}; margin-bottom: 3px;">
+                  ${escapeHtml(cInfo.pdfLabel)}
+                </div>
+                <div style="border: 1px solid ${cInfo.isPendingWarning ? '#FDE68A' : '#E2E8F0'}; background: ${cInfo.isPendingWarning ? '#FEF3C7' : '#F8FAFC'}; padding: 8px 12px; border-radius: 6px; font-size: 8.5pt; color: #0F172A; white-space: pre-line;">
+                  ${escapeHtml(cInfo.text)}
+                </div>
+              </div>
+            `;
+          })()}
 
           <!-- 3. DOKUMENTASI FOTO HASIL PEKERJAAN (STANDAR 3 FASE) -->
           <div style="margin-bottom: 16px;">
@@ -3383,11 +3456,15 @@ function formatDurasiPenanganan(item) {
             <td style="padding: 6px 6px; border: 1px solid #CBD5E1; color: #334155;">${escapeHtml(item.temuan)}</td>
             <td style="padding: 6px 6px; border: 1px solid #CBD5E1; color: #1E293B;">
               ${escapeHtml(item.tindakan)}
-              ${(stLow.indexOf("tunda") !== -1 || stLow.indexOf("tidak dikerjakan") !== -1 || (item.catatan && item.catatan.indexOf("ARAHAN PIMPINAN") !== -1)) && item.catatan ? `
-                <div style="margin-top: 4px; padding: 4px 6px; background: #FEF3C7; border-left: 2.5px solid #D97706; font-size: 7pt; color: #78350F; border-radius: 2px; text-align: left; white-space: pre-line;">
-                  <b>Arahan Pimpinan / Keterangan:</b><br>${escapeHtml(item.catatan)}
-                </div>
-              ` : ''}
+              ${(() => {
+                const cInfo = formatCatatanForDisplay(item.catatan, item.status);
+                if (!cInfo || !cInfo.isPendingWarning) return '';
+                return `
+                  <div style="margin-top: 4px; padding: 4px 6px; background: #FEF3C7; border-left: 2.5px solid #D97706; font-size: 7pt; color: #78350F; border-radius: 2px; text-align: left; white-space: pre-line;">
+                    <b>Arahan Pimpinan / Keterangan:</b><br>${escapeHtml(cInfo.text)}
+                  </div>
+                `;
+              })()}
             </td>
             <td style="text-align: center; padding: 6px 4px; border: 1px solid #CBD5E1;">
               <span style="display: inline-block; padding: 3px 8px; border-radius: 999px; font-weight: 800; font-size: 7.5pt; background-color: ${statusBg} !important; color: ${statusColor} !important; border: 1.5px solid ${statusBorder} !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important;">
@@ -7328,11 +7405,16 @@ function formatDurasiPenanganan(item) {
                 <div class="p-2 bg-light rounded small">${escapeHtml(item.tindakan || '-')}</div>
               `}
             </div>
-            ${item.catatan ? `
-            <div>
-              <label class="small text-secondary fw-semibold">${item.catatan.indexOf('ARAHAN PIMPINAN') !== -1 ? '<span class="text-warning"><i class="bi bi-exclamation-triangle-fill me-1"></i>Arahan Pimpinan / Catatan:</span>' : 'Catatan Tambahan:'}</label>
-              <div class="p-2 rounded small ${item.catatan.indexOf('ARAHAN PIMPINAN') !== -1 ? 'bg-warning bg-opacity-10 border border-warning text-dark' : 'bg-light text-muted'}" style="white-space: pre-line;">${escapeHtml(item.catatan)}</div>
-            </div>` : ''}
+            ${(() => {
+              const cInfo = formatCatatanForDisplay(item.catatan, item.status);
+              if (!cInfo) return '';
+              return `
+                <div>
+                  <label class="small text-secondary fw-semibold">${cInfo.isPendingWarning ? '<span class="text-warning"><i class="bi bi-exclamation-triangle-fill me-1"></i>' + escapeHtml(cInfo.detailLabel) + '</span>' : escapeHtml(cInfo.detailLabel)}</label>
+                  <div class="p-2 rounded small ${cInfo.isPendingWarning ? 'bg-warning bg-opacity-10 border border-warning text-dark' : 'bg-light text-muted'}" style="white-space: pre-line;">${escapeHtml(cInfo.text)}</div>
+                </div>
+              `;
+            })()}
           </div>
         </div>
 
