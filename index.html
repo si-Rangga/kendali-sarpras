@@ -2605,6 +2605,35 @@
       return s;
     }
 
+
+    function formatDateIndo(val) {
+      const iso = formatOnlyDate(val);
+      if (!iso) return "";
+      const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      if (!m) return iso;
+      const bulanShort = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+      const moIdx = parseInt(m[2], 10) - 1;
+      const moName = (moIdx >= 0 && moIdx < 12) ? bulanShort[moIdx] : m[2];
+      return `${m[3]} ${moName} ${m[1]}`;
+    }
+
+    function formatDateDmy(val) {
+      const iso = formatOnlyDate(val);
+      if (!iso) return "";
+      const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      if (!m) return iso;
+      return `${m[3]}-${m[2]}-${m[1]}`;
+    }
+
+    function formatTimestampDmy(val) {
+      if (!val) return "";
+      const s = String(val).trim();
+      const dmy = formatDateDmy(s);
+      const timeMatch = s.match(/(\d{2}:\d{2}(?::\d{2})?)/);
+      if (dmy && timeMatch) return `${dmy} ${timeMatch[1]}`;
+      return dmy || s;
+    }
+
     // Helper cerdas untuk memecah dan menggabungkan tahapan tindakan (Awal, Progres, Penyelesaian)
     
     // Helper pembersih awalan teks tindakan
@@ -2936,10 +2965,10 @@ function formatDurasiPenanganan(item) {
       // 1. Tentukan Tanggal On Progress (Hanya Tanggal, Tanpa Jam)
       let waktuMulaiDisplay = "";
       if (item.waktuMulai && String(item.waktuMulai).trim()) {
-        waktuMulaiDisplay = `<b style="color: #B45309;"><i class="bi bi-calendar-event me-1"></i>${escapeHtml(formatOnlyDate(item.waktuMulai))}</b>`;
+        waktuMulaiDisplay = `<b style="color: #B45309;"><i class="bi bi-calendar-event me-1"></i>${escapeHtml(formatDateIndo(item.waktuMulai))}</b>`;
       } else if (isProgress) {
         const tProg = formatOnlyDate(item.timestamp || item.tanggal || new Date());
-        waktuMulaiDisplay = `<b style="color: #B45309;"><i class="bi bi-calendar-event me-1"></i>${escapeHtml(tProg)}</b>`;
+        waktuMulaiDisplay = `<b style="color: #B45309;"><i class="bi bi-calendar-event me-1"></i>${escapeHtml(formatDateIndo(tProg))}</b>`;
       } else if (isSelesai || isDitunda) {
         waktuMulaiDisplay = '<span style="color: #64748B; font-style: italic;">Tanpa On Progress (Langsung Selesai)</span>';
       } else {
@@ -2950,9 +2979,9 @@ function formatDurasiPenanganan(item) {
       let waktuSelesaiDisplay = "";
       const effectiveSelesai = formatOnlyDate(item.waktuSelesai || item.timestamp || item.tanggal);
       if (isSelesai) {
-        waktuSelesaiDisplay = `<b style="color: #15803D;"><i class="bi bi-check2-circle me-1"></i>${escapeHtml(effectiveSelesai || "Sudah Selesai")}</b>`;
+        waktuSelesaiDisplay = `<b style="color: #15803D;"><i class="bi bi-check2-circle me-1"></i>${escapeHtml(formatDateIndo(effectiveSelesai) || "Sudah Selesai")}</b>`;
       } else if (isDitunda) {
-        waktuSelesaiDisplay = `<b style="color: #475569;"><i class="bi bi-pause-circle me-1"></i>${escapeHtml(effectiveSelesai || "-")} (Ditunda)</b>`;
+        waktuSelesaiDisplay = `<b style="color: #475569;"><i class="bi bi-pause-circle me-1"></i>${escapeHtml(formatDateIndo(effectiveSelesai) || "-")} (Ditunda)</b>`;
       } else if (isProgress) {
         waktuSelesaiDisplay = '<span style="color: #D97706; font-style: italic;"><i class="bi bi-hourglass-split me-1"></i>Sedang Dikerjakan</span>';
       } else {
@@ -2987,7 +3016,7 @@ function formatDurasiPenanganan(item) {
           <table style="width: 100%; border-collapse: collapse; margin-bottom: 14px; font-size: 9pt;">
             <tr>
               <td style="width: 20%; padding: 6px 8px; border: 1px solid #CBD5E1; background: #F8FAFC; font-weight: 700;">Tanggal Lapor / Temuan</td>
-              <td style="width: 30%; padding: 6px 8px; border: 1px solid #CBD5E1; font-weight: 600;">${escapeHtml(formatOnlyDate(item.tanggal))}</td>
+              <td style="width: 30%; padding: 6px 8px; border: 1px solid #CBD5E1; font-weight: 600;">${escapeHtml(formatDateIndo(item.tanggal))}</td>
               <td style="width: 20%; padding: 6px 8px; border: 1px solid #CBD5E1; background: #F8FAFC; font-weight: 700;">Petugas Pelaksana</td>
               <td style="width: 30%; padding: 6px 8px; border: 1px solid #CBD5E1; font-weight: 700; color: #1E3A8A;">${escapeHtml(item.petugas || '-')}</td>
             </tr>
@@ -3313,15 +3342,23 @@ function formatDurasiPenanganan(item) {
         : (currentUser && (currentUser.role || "").toLowerCase().indexOf("admin") === -1 && (currentUser.role || "").toLowerCase().indexOf("pengawas") === -1 ? currentUser.nama : "Semua Petugas");
       let periodeLabel = "Semua Periode";
       if (startEl && startEl.value && endEl && endEl.value) {
-        periodeLabel = startEl.value + " s/d " + endEl.value;
+        periodeLabel = formatDateIndo(startEl.value) + " s/d " + formatDateIndo(endEl.value);
       } else if (startEl && startEl.value) {
-        periodeLabel = "Sejak " + startEl.value;
+        periodeLabel = "Sejak " + formatDateIndo(startEl.value);
       } else if (endEl && endEl.value) {
-        periodeLabel = "Sampai " + endEl.value;
+        periodeLabel = "Sampai " + formatDateIndo(endEl.value);
       }
 
+      // Urutkan Rekap PDF secara kronologis: tanggal paling awal di urutan paling atas
+      const sortedDataToPrint = (Array.isArray(dataToPrint) ? dataToPrint.slice() : []).sort((a, b) => {
+        const dA = formatOnlyDate(a && (a.tanggal || a.timestamp)) || "9999-99-99";
+        const dB = formatOnlyDate(b && (b.tanggal || b.timestamp)) || "9999-99-99";
+        if (dA !== dB) return dA.localeCompare(dB);
+        return String((a && a.id) || "").localeCompare(String((b && b.id) || ""));
+      });
+
       let rowsHtml = "";
-      dataToPrint.forEach((item, idx) => {
+      sortedDataToPrint.forEach((item, idx) => {
         const sblmId = item.fotoSebelumId || extractGoogleDriveFileId(item.fotoSebelum);
         const ssdhId = item.fotoSesudahId || extractGoogleDriveFileId(item.fotoSesudah);
 
@@ -3419,14 +3456,14 @@ function formatDurasiPenanganan(item) {
         const effMulai = formatOnlyDate(item.waktuMulai || (stLow.indexOf("progress") !== -1 ? (item.timestamp || item.tanggal) : ""));
         const effSelesai = formatOnlyDate(item.waktuSelesai || ((stLow.indexOf("selesai") !== -1 || stLow.indexOf("tunda") !== -1 || stLow.indexOf("tidak dikerjakan") !== -1) ? (item.timestamp || item.tanggal) : ""));
 
-        let timelineCellHtml = `<div><b style="color: #0F172A;">Lapor:</b> <span style="white-space: nowrap;">${escapeHtml(formatOnlyDate(item.tanggal))}</span></div>`;
+        let timelineCellHtml = `<div><b style="color: #0F172A;">Lapor:</b> <span style="white-space: nowrap;">${escapeHtml(formatDateIndo(item.tanggal))}</span></div>`;
         if (effMulai) {
-          timelineCellHtml += `<div style="margin-top: 2px; color: #92400E;"><b style="color: #78350F;">Mulai:</b> <span style="white-space: nowrap;">${escapeHtml(effMulai)}</span></div>`;
+          timelineCellHtml += `<div style="margin-top: 2px; color: #92400E;"><b style="color: #78350F;">Mulai:</b> <span style="white-space: nowrap;">${escapeHtml(formatDateIndo(effMulai))}</span></div>`;
         }
         if (stLow.indexOf("selesai") !== -1) {
-          timelineCellHtml += `<div style="margin-top: 2px; color: #166534;"><b style="color: #14532D;">Selesai:</b> <span style="white-space: nowrap;">${escapeHtml(effSelesai || "Sudah Selesai")}</span></div>`;
+          timelineCellHtml += `<div style="margin-top: 2px; color: #166534;"><b style="color: #14532D;">Selesai:</b> <span style="white-space: nowrap;">${escapeHtml(formatDateIndo(effSelesai) || "Sudah Selesai")}</span></div>`;
         } else if (stLow.indexOf("tunda") !== -1 || stLow.indexOf("tidak dikerjakan") !== -1) {
-          timelineCellHtml += `<div style="margin-top: 2px; color: #475569;"><b style="color: #334155;">Ditunda:</b> <span style="white-space: nowrap;">${escapeHtml(effSelesai || "Ditunda")}</span></div>`;
+          timelineCellHtml += `<div style="margin-top: 2px; color: #475569;"><b style="color: #334155;">Ditunda:</b> <span style="white-space: nowrap;">${escapeHtml(formatDateIndo(effSelesai) || "Ditunda")}</span></div>`;
         } else if (stLow.indexOf("progress") !== -1) {
           timelineCellHtml += `<div style="margin-top: 2px; color: #D97706; font-style: italic;"><i class="bi bi-hourglass-split me-1"></i>Sedang Dikerjakan</div>`;
         }
@@ -3784,8 +3821,8 @@ function formatDurasiPenanganan(item) {
         const row = [
           idx + 1,
           item.id || "",
-          item.timestamp || "",
-          item.tanggal || "",
+          formatTimestampDmy(item.timestamp) || "",
+          formatDateDmy(item.tanggal) || "",
           item.kategori || "",
           item.objekLokasi || "",
           item.kodeAset || "",
@@ -3800,8 +3837,8 @@ function formatDurasiPenanganan(item) {
           fSsdh3,
           item.petugas || "",
           item.catatan || "",
-          item.waktuMulai || "",
-          item.waktuSelesai || "",
+          formatDateDmy(item.waktuMulai) || "",
+          formatDateDmy(item.waktuSelesai) || "",
           item.durasi || item.durasiPenanganan || ""
         ];
 
@@ -6630,7 +6667,7 @@ function formatDurasiPenanganan(item) {
         html += `
           <tr class="${isRowChecked ? 'table-danger bg-opacity-10' : ''}">
             ${isAdmin ? `<td class="text-center"><input type="checkbox" class="form-check-input chk-row-history" data-id="${escapeHtml(item.id)}" ${isRowChecked ? 'checked' : ''} onchange="toggleRowBulkSelect('${escapeHtml(item.id)}', this.checked)" style="cursor: pointer;"></td>` : ''}
-            <td class="small fw-semibold text-secondary">${escapeHtml(formatOnlyDate(item.tanggal))}</td>
+            <td class="small fw-semibold text-secondary text-nowrap">${escapeHtml(formatDateIndo(item.tanggal))}</td>
             <td><span class="badge bg-light text-dark border">${escapeHtml(item.kategori)}</span></td>
             <td>
               <div class="fw-semibold text-dark">${escapeHtml(item.objekLokasi)}</div>
@@ -7355,15 +7392,15 @@ function formatDurasiPenanganan(item) {
         <div class="row g-3">
           <div class="col-12 col-md-6">
             <table class="table table-sm table-borderless">
-              <tr><td class="text-secondary" style="width: 38%;">Tanggal Lapor</td><td>: <b>${escapeHtml(formatOnlyDate(item.tanggal))}</b></td></tr>
+              <tr><td class="text-secondary" style="width: 38%;">Tanggal Lapor</td><td>: <b>${escapeHtml(formatDateIndo(item.tanggal))}</b></td></tr>
               <tr><td class="text-secondary">Kategori</td><td>: <span class="badge bg-light text-dark border">${escapeHtml(item.kategori)}</span></td></tr>
               <tr><td class="text-secondary">Objek & Lokasi</td><td>: <b>${escapeHtml(item.objekLokasi)}</b></td></tr>
               <tr><td class="text-secondary">Kode Aset</td><td>: ${escapeHtml(item.kodeAset || '-')}</td></tr>
               <tr><td class="text-secondary">Petugas</td><td>: ${escapeHtml(item.petugas || '-')}</td></tr>
               <tr><td class="text-secondary">Status</td><td>: <span class="badge ${badgeClass}">${escapeHtml(item.status)}</span></td></tr>
-              ${(item.waktuMulai || st.indexOf('progress') !== -1) ? `<tr><td class="text-secondary">Tanggal Mulai</td><td>: <span class="badge bg-warning bg-opacity-10 text-dark border border-warning font-monospace">${escapeHtml(formatOnlyDate(item.waktuMulai || (item.timestamp || item.tanggal)))}</span></td></tr>` : ''}
-              ${st.indexOf('selesai') !== -1 ? `<tr><td class="text-secondary">Tanggal Selesai</td><td>: <span class="badge bg-success bg-opacity-10 text-success border border-success font-monospace">${escapeHtml(formatOnlyDate(item.waktuSelesai || item.timestamp || item.tanggal || "Sudah Selesai"))}</span></td></tr>` : ''}
-              ${(st.indexOf('tunda') !== -1 || st.indexOf('tidak dikerjakan') !== -1) ? `<tr><td class="text-secondary">Tanggal Penundaan</td><td>: <span class="badge bg-secondary bg-opacity-10 text-secondary border border-secondary font-monospace">${escapeHtml(formatOnlyDate(item.waktuSelesai || item.timestamp || item.tanggal || "-"))}</span></td></tr>` : ''}
+              ${(item.waktuMulai || st.indexOf('progress') !== -1) ? `<tr><td class="text-secondary">Tanggal Mulai</td><td>: <span class="badge bg-warning bg-opacity-10 text-dark border border-warning">${escapeHtml(formatDateIndo(item.waktuMulai || (item.timestamp || item.tanggal)))}</span></td></tr>` : ''}
+              ${st.indexOf('selesai') !== -1 ? `<tr><td class="text-secondary">Tanggal Selesai</td><td>: <span class="badge bg-success bg-opacity-10 text-success border border-success">${escapeHtml(formatDateIndo(item.waktuSelesai || item.timestamp || item.tanggal) || "Sudah Selesai")}</span></td></tr>` : ''}
+              ${(st.indexOf('tunda') !== -1 || st.indexOf('tidak dikerjakan') !== -1) ? `<tr><td class="text-secondary">Tanggal Penundaan</td><td>: <span class="badge bg-secondary bg-opacity-10 text-secondary border border-secondary">${escapeHtml(formatDateIndo(item.waktuSelesai || item.timestamp || item.tanggal) || "-")}</span></td></tr>` : ''}
               ${(() => {
                 if (st.indexOf('selesai') !== -1) {
                   const sla = calculateFullSlaDurations(item);
